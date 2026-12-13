@@ -1,2 +1,174 @@
-# ledgerpilot
-Fintech SaaS demo: auth, Stripe subscriptions, and an MCP-powered LLM agent with evals
+# LedgerPilot
+
+Small-business bookkeeping with a finance copilot that calls tools, shows the trace, and waits for approval before it writes. Built by Francisco Nardi Filho, senior software engineer and B2B contractor via [Nardi Tech](https://github.com/narditech).
+
+The public app is published from this repository. The live URL is added here once hosting confirms it. Until then, run it locally or open the sample books at `/preview`.
+
+Anyone can sign up. Each account sees only its own books, enforced in server queries. Stripe stays in **test mode**. Without an Anthropic key the copilot still answers, and the screen says **Demo mode**.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  browser[Browser]
+  next[Next.js app]
+  clerk[Clerk]
+  stripe[Stripe test mode]
+  agent[Agent harness]
+  mcp[In-process MCP server]
+  pg[(Postgres)]
+  desktop[Claude Desktop or Cursor]
+  pymcp[Python MCP server]
+  evals[Eval suite]
+
+  browser --> next
+  next --> clerk
+  next --> stripe
+  next --> agent
+  agent --> mcp
+  mcp --> pg
+  desktop --> pymcp
+  evals --> pymcp
+  evals --> agent
+```
+
+| Piece | Where it runs |
+| --- | --- |
+| UI, auth, billing, books | Next.js App Router |
+| Agent loop | Next.js server, speaking MCP to an in-process server |
+| Finance tools | One JSON contract in `shared/tool-contract.json`, implemented in TypeScript and Python |
+| Standalone MCP | `npm run mcp` or `python -m ledgerpilot mcp` |
+| Database | Postgres in production (`cursor-app.json`). Local dev uses PGlite in `.pglite`. |
+| Evals | `npm run eval` and `python -m ledgerpilot.evals`, same `shared/scenarios.json` |
+
+The published site is a Node app, so the copilot uses the TypeScript MCP server inside the request. The Python package is a real second server for Claude Desktop and Cursor, and the Python evals drive that same tool code. Both suites must agree.
+
+## Auth
+
+Clerk, development instance `app_3NP1TcdslCy43EMCQEL964WmpU1`, sign-in with email, Google, and GitHub.
+
+| Variable | What it is |
+| --- | --- |
+| `CLERK_PUBLISHABLE_KEY` | Publishable key from the Clerk API keys page |
+| `CLERK_SECRET_KEY` | Secret key from the same page |
+
+The publishable key is passed into `ClerkProvider` at runtime. It is not baked in with a `NEXT_PUBLIC_` variable.
+
+Add the deployed origin in the Clerk dashboard (Domains) and set the sign-in path to `/sign-in` and the sign-up path to `/sign-up`. A development instance often accepts only localhost until that origin is allowed.
+
+Server routes call `auth()` and then filter every query with that user id. Tool arguments that try to pass `user_id` are refused.
+
+## Payments
+
+Stripe Checkout and the customer portal, test mode only.
+
+| Variable | What it is |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | Stripe test secret key (`sk_test_...`) |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret for `POST /api/stripe/webhook` |
+| `STRIPE_PRICE_ID` | Optional. If empty, the app creates a $19/month LedgerPilot Pro price |
+
+Test card: **4242 4242 4242 4242**, any future expiry, any CVC, any ZIP. The billing page says this in the product.
+
+Free includes 12 copilot questions a month. Pro is $19/month and includes 300. The webhook verifies the Stripe signature and stores the event id, so a replay does not change the plan twice. Checkout completion sets Pro. Subscription updates and deletions sync the plan back.
+
+## Books
+
+Migrations live in `migrations/`. Production applies them during `npm run build` when `DATABASE_URL` is set. New accounts get fictional Northwind Studio sample books (dates shifted so "last month" and overdue invoices still make sense). CSV import accepts `date,description,amount` and an optional `category`.
+
+## MCP
+
+Tools: `list_transactions`, `search_transactions`, `get_overdue_invoices`, `list_invoices`, `get_summary`, `suggest_categories`, `propose_reconciliation`, `categorize_transactions`, `apply_reconciliation`.
+
+Write tools are on the server. The web harness does not call them. It turns them into proposals and the UI asks you to approve. Claude Desktop shows its own approval prompt before it runs a write tool.
+
+Node, sample ledger (or Postgres when `DATABASE_URL` and `LEDGERPILOT_USER_ID` are set):
+
+```bash
+npm run mcp
+```
+
+Python:
+
+```bash
+pip install -e "./python[dev]"
+python -m ledgerpilot mcp
+```
+
+Claude Desktop or Cursor config:
+
+```json
+{
+  "mcpServers": {
+    "ledgerpilot": {
+      "command": "python",
+      "args": ["-m", "ledgerpilot", "mcp"],
+      "cwd": "/absolute/path/to/ledgerpilot/python",
+      "env": { "LEDGERPILOT_USER_ID": "demo_user" }
+    }
+  }
+}
+```
+
+Run the command from `python/` so the package and `shared/` data resolve. A Node entry is `npx tsx src/mcp/stdio.ts` from the repo root.
+
+## Agent
+
+The loop is in `src/domain/agent.ts`.
+
+1. Pick a tool or a final JSON answer.
+2. Reject unknown tools, bad arguments, and any attempt to pass a user id.
+3. Execute read tools through MCP. Block write tools and store a proposal.
+4. Validate the final object against `shared/answer-schema.json`. One retry, then a refusal.
+5. Save the trace and show it next to the answer.
+
+`LLM_PROVIDER` defaults to `anthropic`. The model defaults to `claude-sonnet-5-5` (`LLM_MODEL` overrides it). Set `ANTHROPIC_API_KEY`. Set `LLM_PROVIDER=openai` plus `OPENAI_API_KEY` for the other provider, or `LLM_PROVIDER=demo` to force the planner. If the chosen key is missing, the copilot uses the deterministic planner and labels the answer Demo mode. The public preview route never calls a model.
+
+## Evals
+
+Scenarios in `shared/scenarios.json` check tool choice, argument correctness, JSON schema validity, and guardrails (out of scope, cross-tenant, prompt injection, write blocking, invalid output, unknown tools). No API key is required. Both commands exited 0 on the same file:
+
+```
+15 cases, 15 passed, 0 failed
+
+tool selection: 15/15
+argument correctness: 6/6
+structured output: 32/32
+guardrails: 37/37
+```
+
+```bash
+npm run eval
+python -m ledgerpilot.evals
+```
+
+CI runs both, plus lint, typecheck, unit tests, and the Next.js build.
+
+## Local setup
+
+Node 22 and Python 3.12.
+
+```bash
+npm install
+pip install -e "./python[dev]"
+cp .env.example .env.local
+npm run dev
+```
+
+Open http://localhost:3000. Sample questions live at http://localhost:3000/preview. With Clerk keys, sign up and the app seeds your books.
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run eval
+npm run build
+ruff check python
+pytest
+```
+
+Run the Python checks from `python/` after the editable install, or with that directory on `PYTHONPATH`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

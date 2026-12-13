@@ -1,0 +1,154 @@
+{
+  "name": "ledgerpilot",
+  "version": "1.0.0",
+  "tools": [
+    {
+      "name": "list_transactions",
+      "description": "List recent transactions for the signed-in business. Amounts are integer cents. Expenses are negative.",
+      "write": false,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "date_from": { "type": "string", "description": "Inclusive ISO date YYYY-MM-DD" },
+          "date_to": { "type": "string", "description": "Inclusive ISO date YYYY-MM-DD" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      }
+    },
+    {
+      "name": "search_transactions",
+      "description": "Search transactions by description text and optional date, category, and direction filters. Use category uncategorized for rows with no category.",
+      "write": false,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": { "type": "string" },
+          "date_from": { "type": "string" },
+          "date_to": { "type": "string" },
+          "category": { "type": "string", "description": "Category name, or uncategorized" },
+          "direction": { "enum": ["income", "expense", "all"] },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      }
+    },
+    {
+      "name": "get_overdue_invoices",
+      "description": "List open invoices whose due date is before the as_of date.",
+      "write": false,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["as_of"],
+        "properties": {
+          "as_of": { "type": "string", "description": "ISO date YYYY-MM-DD" }
+        }
+      }
+    },
+    {
+      "name": "list_invoices",
+      "description": "List invoices. Filter by status when the question names one.",
+      "write": false,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": { "enum": ["draft", "open", "paid", "void", "all"] }
+        }
+      }
+    },
+    {
+      "name": "get_summary",
+      "description": "Sum money in, money out, and totals by category for an inclusive date range.",
+      "write": false,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["date_from", "date_to"],
+        "properties": {
+          "date_from": { "type": "string" },
+          "date_to": { "type": "string" }
+        }
+      }
+    },
+    {
+      "name": "suggest_categories",
+      "description": "Suggest categories for uncategorized expenses in a date range using vendor rules. Does not write.",
+      "write": false,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["date_from", "date_to"],
+        "properties": {
+          "date_from": { "type": "string" },
+          "date_to": { "type": "string" }
+        }
+      }
+    },
+    {
+      "name": "propose_reconciliation",
+      "description": "Propose matches between income transactions and open invoices. Does not write.",
+      "write": false,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "as_of": { "type": "string" }
+        }
+      }
+    },
+    {
+      "name": "categorize_transactions",
+      "description": "Assign categories to transactions. This writes books and must only run after a person approves.",
+      "write": true,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["assignments"],
+        "properties": {
+          "assignments": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["transaction_id", "category"],
+              "properties": {
+                "transaction_id": { "type": "string", "minLength": 1 },
+                "category": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "apply_reconciliation",
+      "description": "Mark matched invoices paid and confirm the links. This writes books and must only run after a person approves.",
+      "write": true,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["matches"],
+        "properties": {
+          "matches": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["transaction_id", "invoice_id"],
+              "properties": {
+                "transaction_id": { "type": "string", "minLength": 1 },
+                "invoice_id": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

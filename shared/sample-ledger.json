@@ -1,0 +1,220 @@
+{
+  "business_name": "Northwind Studio",
+  "as_of": "2026-12-13",
+  "user_id": "demo_user",
+  "categories": [
+    { "id": "cat_software", "user_id": "demo_user", "name": "Software", "kind": "expense" },
+    { "id": "cat_contractors", "user_id": "demo_user", "name": "Contractors", "kind": "expense" },
+    { "id": "cat_rent", "user_id": "demo_user", "name": "Rent", "kind": "expense" },
+    { "id": "cat_travel", "user_id": "demo_user", "name": "Travel", "kind": "expense" },
+    { "id": "cat_meals", "user_id": "demo_user", "name": "Meals", "kind": "expense" },
+    { "id": "cat_utilities", "user_id": "demo_user", "name": "Utilities", "kind": "expense" },
+    { "id": "cat_revenue", "user_id": "demo_user", "name": "Revenue", "kind": "income" }
+  ],
+  "transactions": [
+    {
+      "id": "txn_fieldnote_pay",
+      "user_id": "demo_user",
+      "posted_on": "2026-10-15",
+      "description": "Wire Fieldnote Labs INV-1033",
+      "amount_cents": 240000,
+      "category_id": "cat_revenue",
+      "source": "sample"
+    },
+    {
+      "id": "txn_figma_nov",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-03",
+      "description": "Figma Professional",
+      "amount_cents": -1500,
+      "category_id": null,
+      "source": "sample"
+    },
+    {
+      "id": "txn_adobe_nov",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-04",
+      "description": "Adobe Creative Cloud",
+      "amount_cents": -5999,
+      "category_id": null,
+      "source": "sample"
+    },
+    {
+      "id": "txn_sweetgreen_nov",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-06",
+      "description": "Sweetgreen Market St",
+      "amount_cents": -1840,
+      "category_id": null,
+      "source": "sample"
+    },
+    {
+      "id": "txn_wework_nov",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-08",
+      "description": "WeWork November rent",
+      "amount_cents": -45000,
+      "category_id": "cat_rent",
+      "source": "sample"
+    },
+    {
+      "id": "txn_united_nov",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-12",
+      "description": "United Airlines SFO",
+      "amount_cents": -32840,
+      "category_id": null,
+      "source": "sample"
+    },
+    {
+      "id": "txn_github_nov",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-14",
+      "description": "GitHub Team",
+      "amount_cents": -4400,
+      "category_id": null,
+      "source": "sample"
+    },
+    {
+      "id": "txn_mara_nov",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-18",
+      "description": "Mara Chen Design contractor",
+      "amount_cents": -120000,
+      "category_id": null,
+      "source": "sample"
+    },
+    {
+      "id": "txn_harbor_pay",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-20",
+      "description": "ACH Harbor & Co INV-1041",
+      "amount_cents": 180000,
+      "category_id": "cat_revenue",
+      "source": "sample"
+    },
+    {
+      "id": "txn_starbucks_nov",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-21",
+      "description": "Starbucks",
+      "amount_cents": -640,
+      "category_id": null,
+      "source": "sample"
+    },
+    {
+      "id": "txn_pge_nov",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-22",
+      "description": "PG&E studio",
+      "amount_cents": -13220,
+      "category_id": "cat_utilities",
+      "source": "sample"
+    },
+    {
+      "id": "txn_bright_pay",
+      "user_id": "demo_user",
+      "posted_on": "2026-11-30",
+      "description": "ACH Bright Parcel INV-1048",
+      "amount_cents": 42000,
+      "category_id": "cat_revenue",
+      "source": "sample"
+    },
+    {
+      "id": "txn_figma_dec",
+      "user_id": "demo_user",
+      "posted_on": "2026-12-02",
+      "description": "Figma Professional",
+      "amount_cents": -1500,
+      "category_id": "cat_software",
+      "source": "sample"
+    },
+    {
+      "id": "txn_notion_dec",
+      "user_id": "demo_user",
+      "posted_on": "2026-12-04",
+      "description": "Notion Plus",
+      "amount_cents": -1800,
+      "category_id": null,
+      "source": "sample"
+    },
+    {
+      "id": "txn_comcast_dec",
+      "user_id": "demo_user",
+      "posted_on": "2026-12-09",
+      "description": "Comcast Business",
+      "amount_cents": -8900,
+      "category_id": null,
+      "source": "sample"
+    }
+  ],
+  "invoices": [
+    {
+      "id": "inv_1033",
+      "user_id": "demo_user",
+      "number": "INV-1033",
+      "customer_name": "Fieldnote Labs",
+      "issued_on": "2026-09-01",
+      "due_on": "2026-10-01",
+      "amount_cents": 240000,
+      "status": "paid",
+      "paid_on": "2026-10-15"
+    },
+    {
+      "id": "inv_1041",
+      "user_id": "demo_user",
+      "number": "INV-1041",
+      "customer_name": "Harbor & Co",
+      "issued_on": "2026-10-15",
+      "due_on": "2026-11-01",
+      "amount_cents": 180000,
+      "status": "open",
+      "paid_on": null
+    },
+    {
+      "id": "inv_1044",
+      "user_id": "demo_user",
+      "number": "INV-1044",
+      "customer_name": "Lumen Bakery",
+      "issued_on": "2026-11-01",
+      "due_on": "2026-11-15",
+      "amount_cents": 95000,
+      "status": "open",
+      "paid_on": null
+    },
+    {
+      "id": "inv_1048",
+      "user_id": "demo_user",
+      "number": "INV-1048",
+      "customer_name": "Bright Parcel",
+      "issued_on": "2026-11-01",
+      "due_on": "2026-11-28",
+      "amount_cents": 42000,
+      "status": "open",
+      "paid_on": null
+    },
+    {
+      "id": "inv_1052",
+      "user_id": "demo_user",
+      "number": "INV-1052",
+      "customer_name": "Paper Kite",
+      "issued_on": "2026-12-01",
+      "due_on": "2026-12-28",
+      "amount_cents": 60000,
+      "status": "open",
+      "paid_on": null
+    },
+    {
+      "id": "inv_1055",
+      "user_id": "demo_user",
+      "number": "INV-1055",
+      "customer_name": "Northline Co",
+      "issued_on": "2026-11-20",
+      "due_on": "2026-12-10",
+      "amount_cents": 27500,
+      "status": "open",
+      "paid_on": null
+    }
+  ],
+  "matches": []
+}

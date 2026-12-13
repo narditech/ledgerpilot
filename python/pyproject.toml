@@ -1,0 +1,31 @@
+[project]
+name = "ledgerpilot"
+version = "1.0.0"
+description = "LedgerPilot MCP server, finance agent, and evaluations."
+requires-python = ">=3.11"
+dependencies = ["mcp>=1.2", "pydantic>=2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[project.scripts]
+ledgerpilot-mcp = "ledgerpilot.mcp_server:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["ledgerpilot*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

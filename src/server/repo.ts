@@ -1,0 +1,430 @@
+import { randomUUID } from "node:crypto";
+import { todayIso } from "../domain/dates";
+import {
+  applyReconciliation,
+  categorizeTransactions,
+  materializeSample,
+} from "../domain/ledger";
+import { PLAN_LIMITS, type Answer, type Ledger, type Plan, type Trace } from "../domain/types";
+import { sql, withTransaction, type Query } from "./db";
+
+function asDate(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
+}
+
+function asNumber(value: unknown): number {
+  return typeof value === "number" ? value : Number(value);
+}
+
+export type Account = {
+  id: string;
+  email: string | null;
+  display_name: string | null;
+  plan: Plan;
+  agent_runs_used: number;
+  limit: number;
+  sample_rows: number;
+};
+
+export async function ensureUser(id: string, email: string | null, displayName: string | null): Promise<void> {
+  await sql(
+    `insert into users (id, email, display_name) values ($1, $2, $3)
+     on conflict (id) do update set
+       email = coalesce(excluded.email, users.email),
+       display_name = coalesce(excluded.display_name, users.display_name)`,
+    [id, email, displayName],
+  );
+  const existing = await sql<{ n: number | string }>(
+    "select count(*)::int as n from transactions where user_id = $1",
+    [id],
+  );
+  if (asNumber(existing[0]?.n ?? 0) > 0) return;
+  await seedUser(id);
+}
+
+async function seedUser(userId: string): Promise<void> {
+  const sample = materializeSample(todayIso());
+  const categories = new Map<string, string>();
+  for (const category of sample.categories) {
+    const id = `${userId}__${category.id}`;
+    categories.set(category.id, id);
+    await sql(
+      `insert into categories (id, user_id, name, kind) values ($1, $2, $3, $4) on conflict (id) do nothing`,
+      [id, userId, category.name, category.kind],
+    );
+  }
+  for (const row of sample.transactions) {
+    await sql(
+      `insert into transactions (id, user_id, posted_on, description, amount_cents, category_id, source)
+       values ($1, $2, $3, $4, $5, $6, 'sample') on conflict (id) do nothing`,
+      [
+        `${userId}__${row.id}`,
+        userId,
+        row.posted_on,
+        row.description,
+        row.amount_cents,
+        row.category_id ? (categories.get(row.category_id) ?? null) : null,
+      ],
+    );
+  }
+  for (const row of sample.invoices) {
+    await sql(
+      `insert into invoices (id, user_id, number, customer_name, issued_on, due_on, amount_cents, status, paid_on)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (id) do nothing`,
+      [
+        `${userId}__${row.id}`,
+        userId,
+        row.number,
+        row.customer_name,
+        row.issued_on,
+        row.due_on,
+        row.amount_cents,
+        row.status,
+        row.paid_on,
+      ],
+    );
+  }
+}
+
+export async function getAccount(userId: string): Promise<Account | null> {
+  const rows = await sql<{
+    id: string;
+    email: string | null;
+    display_name: string | null;
+    plan: Plan;
+    agent_runs_used: number;
+  }>("select id, email, display_name, plan, agent_runs_used from users where id = $1", [userId]);
+  const user = rows[0];
+  if (!user) return null;
+  const sample = await sql<{ n: number | string }>(
+    "select count(*)::int as n from transactions where user_id = $1 and source = 'sample'",
+    [userId],
+  );
+  const plan = user.plan === "pro" ? "pro" : "free";
+  return {
+    id: user.id,
+    email: user.email,
+    display_name: user.display_name,
+    plan,
+    agent_runs_used: asNumber(user.agent_runs_used),
+    limit: PLAN_LIMITS[plan],
+    sample_rows: asNumber(sample[0]?.n ?? 0),
+  };
+}
+
+export async function loadUserLedger(userId: string): Promise<Ledger> {
+  const categories = await sql<{ id: string; user_id: string; name: string; kind: "income" | "expense" }>(
+    "select id, user_id, name, kind from categories where user_id = $1",
+    [userId],
+  );
+  const transactions = await sql<{
+    id: string;
+    user_id: string;
+    posted_on: unknown;
+    description: string;
+    amount_cents: number;
+    category_id: string | null;
+    source: string;
+  }>("select id, user_id, posted_on, description, amount_cents, category_id, source from transactions where user_id = $1", [
+    userId,
+  ]);
+  const invoices = await sql<{
+    id: string;
+    user_id: string;
+    number: string;
+    customer_name: string;
+    issued_on: unknown;
+    due_on: unknown;
+    amount_cents: number;
+    status: Ledger["invoices"][number]["status"];
+    paid_on: unknown;
+  }>(
+    "select id, user_id, number, customer_name, issued_on, due_on, amount_cents, status, paid_on from invoices where user_id = $1",
+    [userId],
+  );
+  const matches = await sql<{
+    id: string;
+    user_id: string;
+    transaction_id: string;
+    invoice_id: string;
+    status: Ledger["matches"][number]["status"];
+    confidence: number | string;
+  }>(
+    "select id, user_id, transaction_id, invoice_id, status, confidence from reconciliation_matches where user_id = $1",
+    [userId],
+  );
+  return {
+    categories,
+    transactions: transactions.map((row) => ({ ...row, posted_on: asDate(row.posted_on), amount_cents: asNumber(row.amount_cents) })),
+    invoices: invoices.map((row) => ({
+      ...row,
+      issued_on: asDate(row.issued_on),
+      due_on: asDate(row.due_on),
+      paid_on: row.paid_on ? asDate(row.paid_on) : null,
+      amount_cents: asNumber(row.amount_cents),
+    })),
+    matches: matches.map((row) => ({ ...row, confidence: asNumber(row.confidence) })),
+  };
+}
+
+export async function consumeRun(userId: string): Promise<{ ok: boolean; used: number; limit: number; plan: Plan }> {
+  return withTransaction(async (query) => {
+    const rows = await query<{ plan: Plan; agent_runs_used: number; agent_period_start: unknown }>(
+      "select plan, agent_runs_used, agent_period_start from users where id = $1",
+      [userId],
+    );
+    const user = rows[0];
+    if (!user) return { ok: false, used: 0, limit: PLAN_LIMITS.free, plan: "free" };
+    const plan: Plan = user.plan === "pro" ? "pro" : "free";
+    const limit = PLAN_LIMITS[plan];
+    const today = todayIso();
+    let used = asNumber(user.agent_runs_used);
+    if (asDate(user.agent_period_start).slice(0, 7) !== today.slice(0, 7)) {
+      used = 0;
+      await query("update users set agent_runs_used = 0, agent_period_start = $2 where id = $1", [userId, today]);
+    }
+    if (used >= limit) return { ok: false, used, limit, plan };
+    used += 1;
+    await query("update users set agent_runs_used = $2 where id = $1", [userId, used]);
+    return { ok: true, used, limit, plan };
+  });
+}
+
+export async function refundRun(userId: string): Promise<void> {
+  await sql("update users set agent_runs_used = greatest(agent_runs_used - 1, 0) where id = $1", [userId]);
+}
+
+export async function saveRun(input: {
+  userId: string;
+  question: string;
+  mode: string;
+  answer: Answer;
+  traces: Trace[];
+}): Promise<{ runId: string; actions: { id: string; tool: string; summary: string; args: Record<string, unknown> }[] }> {
+  const runId = randomUUID();
+  await sql(
+    `insert into agent_runs (id, user_id, question, mode, status, answer_json)
+     values ($1, $2, $3, $4, $5, $6::jsonb)`,
+    [runId, input.userId, input.question, input.mode, input.answer.refused ? "refused" : "completed", JSON.stringify(input.answer)],
+  );
+  for (const trace of input.traces) {
+    await sql(
+      `insert into agent_traces (id, run_id, step, kind, name, payload) values ($1, $2, $3, $4, $5, $6::jsonb)`,
+      [randomUUID(), runId, trace.step, trace.kind, trace.name ?? null, JSON.stringify(trace.payload ?? null)],
+    );
+  }
+  const actions = [];
+  for (const proposal of input.answer.proposed_actions) {
+    const id = randomUUID();
+    await sql(
+      `insert into proposed_actions (id, user_id, run_id, tool, args, summary) values ($1, $2, $3, $4, $5::jsonb, $6)`,
+      [id, input.userId, runId, proposal.tool, JSON.stringify(proposal.args), proposal.summary],
+    );
+    actions.push({ id, tool: proposal.tool, summary: proposal.summary, args: proposal.args });
+  }
+  return { runId, actions };
+}
+
+export async function listRecentRuns(userId: string) {
+  return sql<{ id: string; question: string; mode: string; status: string; created_at: string }>(
+    `select id, question, mode, status, created_at from agent_runs where user_id = $1 order by created_at desc limit 8`,
+    [userId],
+  );
+}
+
+export async function decideAction(
+  userId: string,
+  actionId: string,
+  decision: "approved" | "rejected",
+): Promise<{ ok: true; result: unknown } | { ok: false; error: string }> {
+  return withTransaction(async (query) => {
+    const rows = await query<{ id: string; tool: string; args: unknown; status: string }>(
+      "select id, tool, args, status from proposed_actions where id = $1 and user_id = $2",
+      [actionId, userId],
+    );
+    const action = rows[0];
+    if (!action) return { ok: false, error: "That proposal was not found." };
+    if (action.status !== "pending") return { ok: false, error: "That proposal was already reviewed." };
+    if (decision === "rejected") {
+      await query("update proposed_actions set status = 'rejected' where id = $1 and user_id = $2", [actionId, userId]);
+      return { ok: true, result: { status: "rejected" } };
+    }
+    const ledger = await loadLedger(query, userId);
+    const args = typeof action.args === "string" ? (JSON.parse(action.args) as Record<string, unknown>) : (action.args as Record<string, unknown>);
+    let result: unknown;
+    if (action.tool === "categorize_transactions") {
+      result = categorizeTransactions(ledger, userId, (args.assignments as { transaction_id: string; category: string }[]) ?? []);
+      for (const row of ledger.transactions) {
+        await query("update transactions set category_id = $3 where id = $1 and user_id = $2", [
+          row.id,
+          userId,
+          row.category_id,
+        ]);
+      }
+    } else if (action.tool === "apply_reconciliation") {
+      const before = new Set(ledger.matches.map((match) => match.id));
+      result = applyReconciliation(ledger, userId, (args.matches as { transaction_id: string; invoice_id: string }[]) ?? []);
+      for (const invoice of ledger.invoices) {
+        await query("update invoices set status = $3, paid_on = $4 where id = $1 and user_id = $2", [
+          invoice.id,
+          userId,
+          invoice.status,
+          invoice.paid_on,
+        ]);
+      }
+      for (const match of ledger.matches) {
+        if (before.has(match.id)) continue;
+        await query(
+          `insert into reconciliation_matches (id, user_id, transaction_id, invoice_id, status, confidence)
+           values ($1, $2, $3, $4, $5, $6) on conflict (id) do nothing`,
+          [match.id, userId, match.transaction_id, match.invoice_id, match.status, match.confidence],
+        );
+      }
+    } else {
+      return { ok: false, error: "That tool cannot be approved." };
+    }
+    await query("update proposed_actions set status = 'approved', result = $3::jsonb where id = $1 and user_id = $2", [
+      actionId,
+      userId,
+      JSON.stringify(result),
+    ]);
+    return { ok: true, result };
+  });
+}
+
+async function loadLedger(query: Query, userId: string): Promise<Ledger> {
+  const categories = await query<{ id: string; user_id: string; name: string; kind: "income" | "expense" }>(
+    "select id, user_id, name, kind from categories where user_id = $1",
+    [userId],
+  );
+  const transactions = await query<{
+    id: string;
+    user_id: string;
+    posted_on: unknown;
+    description: string;
+    amount_cents: number;
+    category_id: string | null;
+    source: string;
+  }>("select id, user_id, posted_on, description, amount_cents, category_id, source from transactions where user_id = $1", [
+    userId,
+  ]);
+  const invoices = await query<{
+    id: string;
+    user_id: string;
+    number: string;
+    customer_name: string;
+    issued_on: unknown;
+    due_on: unknown;
+    amount_cents: number;
+    status: Ledger["invoices"][number]["status"];
+    paid_on: unknown;
+  }>(
+    "select id, user_id, number, customer_name, issued_on, due_on, amount_cents, status, paid_on from invoices where user_id = $1",
+    [userId],
+  );
+  const matches = await query<{
+    id: string;
+    user_id: string;
+    transaction_id: string;
+    invoice_id: string;
+    status: Ledger["matches"][number]["status"];
+    confidence: number | string;
+  }>("select id, user_id, transaction_id, invoice_id, status, confidence from reconciliation_matches where user_id = $1", [
+    userId,
+  ]);
+  return {
+    categories,
+    transactions: transactions.map((row) => ({ ...row, posted_on: asDate(row.posted_on), amount_cents: asNumber(row.amount_cents) })),
+    invoices: invoices.map((row) => ({
+      ...row,
+      issued_on: asDate(row.issued_on),
+      due_on: asDate(row.due_on),
+      paid_on: row.paid_on ? asDate(row.paid_on) : null,
+      amount_cents: asNumber(row.amount_cents),
+    })),
+    matches: matches.map((row) => ({ ...row, confidence: asNumber(row.confidence) })),
+  };
+}
+
+export async function insertTransaction(input: {
+  userId: string;
+  postedOn: string;
+  description: string;
+  amountCents: number;
+  categoryId: string | null;
+  source: string;
+}): Promise<void> {
+  await sql(
+    `insert into transactions (id, user_id, posted_on, description, amount_cents, category_id, source)
+     values ($1, $2, $3, $4, $5, $6, $7)`,
+    [randomUUID(), input.userId, input.postedOn, input.description, input.amountCents, input.categoryId, input.source],
+  );
+}
+
+export async function insertInvoice(input: {
+  userId: string;
+  number: string;
+  customerName: string;
+  issuedOn: string;
+  dueOn: string;
+  amountCents: number;
+  status: "draft" | "open" | "paid" | "void";
+}): Promise<void> {
+  await sql(
+    `insert into invoices (id, user_id, number, customer_name, issued_on, due_on, amount_cents, status)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [randomUUID(), input.userId, input.number, input.customerName, input.issuedOn, input.dueOn, input.amountCents, input.status],
+  );
+}
+
+export async function categoryIdByName(userId: string, name: string): Promise<string | null> {
+  const rows = await sql<{ id: string }>(
+    "select id from categories where user_id = $1 and lower(name) = lower($2)",
+    [userId, name],
+  );
+  return rows[0]?.id ?? null;
+}
+
+export async function recordStripeEvent(id: string, type: string): Promise<boolean> {
+  const rows = await sql<{ id: string }>(
+    "insert into stripe_events (id, type) values ($1, $2) on conflict (id) do nothing returning id",
+    [id, type],
+  );
+  return rows.length > 0;
+}
+
+export async function setPlan(
+  userId: string,
+  plan: Plan,
+  stripeCustomerId: string | null,
+  stripeSubscriptionId: string | null,
+): Promise<void> {
+  await sql(
+    `update users set plan = $2,
+       stripe_customer_id = coalesce($3, stripe_customer_id),
+       stripe_subscription_id = coalesce($4, stripe_subscription_id)
+     where id = $1`,
+    [userId, plan, stripeCustomerId, stripeSubscriptionId],
+  );
+}
+
+export async function setPlanByCustomer(customerId: string, plan: Plan, subscriptionId: string | null): Promise<void> {
+  await sql(
+    "update users set plan = $2, stripe_subscription_id = coalesce($3, stripe_subscription_id) where stripe_customer_id = $1",
+    [customerId, plan, subscriptionId],
+  );
+}
+
+export async function setting(key: string): Promise<string | null> {
+  const rows = await sql<{ value: string }>("select value from app_settings where key = $1", [key]);
+  return rows[0]?.value ?? null;
+}
+
+export async function saveSetting(key: string, value: string): Promise<void> {
+  await sql(
+    `insert into app_settings (key, value) values ($1, $2)
+     on conflict (key) do update set value = excluded.value`,
+    [key, value],
+  );
+}

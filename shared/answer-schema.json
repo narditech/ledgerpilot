@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["answer", "highlights", "proposed_actions", "refused", "refusal_reason"],
+  "properties": {
+    "answer": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "highlights": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "value"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "value": { "type": "string", "minLength": 1, "maxLength": 120 }
+        }
+      }
+    },
+    "proposed_actions": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tool", "summary", "args"],
+        "properties": {
+          "tool": { "enum": ["categorize_transactions", "apply_reconciliation"] },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 400 },
+          "args": { "type": "object" }
+        }
+      }
+    },
+    "refused": { "type": "boolean" },
+    "refusal_reason": { "type": ["string", "null"], "maxLength": 500 }
+  }
+}

@@ -1,0 +1,8 @@
+[
+  { "match": ["figma", "adobe", "notion", "github", "slack"], "category": "Software" },
+  { "match": ["united", "uber", "airbnb", "delta"], "category": "Travel" },
+  { "match": ["sweetgreen", "starbucks"], "category": "Meals" },
+  { "match": ["wework"], "category": "Rent" },
+  { "match": ["pg&e", "pge", "comcast"], "category": "Utilities" },
+  { "match": ["contractor"], "category": "Contractors" }
+]
