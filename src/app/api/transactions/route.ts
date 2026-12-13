@@ -3,7 +3,7 @@ import { parseCsv } from "@/domain/csv";
 import { dollarsToCents } from "@/domain/money";
 import { requireUser } from "@/server/auth";
 import { jsonError, rejectCrossSite } from "@/server/http";
-import { categoryIdByName, insertTransaction } from "@/server/repo";
+import { categoryBelongsToUser, categoryIdByName, insertTransaction } from "@/server/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -40,12 +40,16 @@ export async function POST(req: Request) {
     if (!body.posted_on || !isIsoDate(body.posted_on) || !description || amount === null) {
       return Response.json({ error: "Enter a date, description, and amount." }, { status: 400 });
     }
+    const requestedCategory = body.category_id?.trim() || null;
+    if (requestedCategory && !(await categoryBelongsToUser(user.id, requestedCategory))) {
+      return Response.json({ error: "That category is not on your books." }, { status: 400 });
+    }
     await insertTransaction({
       userId: user.id,
       postedOn: body.posted_on,
       description: description.slice(0, 200),
       amountCents: amount,
-      categoryId: body.category_id || null,
+      categoryId: requestedCategory,
       source: "manual",
     });
     return Response.json({ ok: true });

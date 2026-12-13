@@ -5,6 +5,7 @@ import {
   categorizeTransactions,
   materializeSample,
 } from "../domain/ledger";
+import { applyTokenBudget, GLOBAL_DAILY_TOKEN_BUDGET, planLimit, runsUsedToday } from "../domain/usage";
 import { PLAN_LIMITS, type Answer, type Ledger, type Plan, type Trace } from "../domain/types";
 import { sql, withTransaction, type Query } from "./db";
 
@@ -94,7 +95,8 @@ export async function getAccount(userId: string): Promise<Account | null> {
     display_name: string | null;
     plan: Plan;
     agent_runs_used: number;
-  }>("select id, email, display_name, plan, agent_runs_used from users where id = $1", [userId]);
+    agent_period_start: unknown;
+  }>("select id, email, display_name, plan, agent_runs_used, agent_period_start from users where id = $1", [userId]);
   const user = rows[0];
   if (!user) return null;
   const sample = await sql<{ n: number | string }>(
@@ -107,7 +109,7 @@ export async function getAccount(userId: string): Promise<Account | null> {
     email: user.email,
     display_name: user.display_name,
     plan,
-    agent_runs_used: asNumber(user.agent_runs_used),
+    agent_runs_used: runsUsedToday(asNumber(user.agent_runs_used), asDate(user.agent_period_start), todayIso()),
     limit: PLAN_LIMITS[plan],
     sample_rows: asNumber(sample[0]?.n ?? 0),
   };
@@ -177,17 +179,45 @@ export async function consumeRun(userId: string): Promise<{ ok: boolean; used: n
     const user = rows[0];
     if (!user) return { ok: false, used: 0, limit: PLAN_LIMITS.free, plan: "free" };
     const plan: Plan = user.plan === "pro" ? "pro" : "free";
-    const limit = PLAN_LIMITS[plan];
+    const limit = planLimit(plan);
     const today = todayIso();
-    let used = asNumber(user.agent_runs_used);
-    if (asDate(user.agent_period_start).slice(0, 7) !== today.slice(0, 7)) {
-      used = 0;
+    let used = runsUsedToday(asNumber(user.agent_runs_used), asDate(user.agent_period_start), today);
+    if (asDate(user.agent_period_start) !== today) {
       await query("update users set agent_runs_used = 0, agent_period_start = $2 where id = $1", [userId, today]);
     }
     if (used >= limit) return { ok: false, used, limit, plan };
     used += 1;
     await query("update users set agent_runs_used = $2 where id = $1", [userId, used]);
     return { ok: true, used, limit, plan };
+  });
+}
+
+const BUDGET_KEY = "claude_token_budget";
+
+export async function reserveClaudeTokens(tokens: number): Promise<boolean> {
+  return withTransaction(async (query) => {
+    const rows = await query<{ value: string }>("select value from app_settings where key = $1", [BUDGET_KEY]);
+    const today = todayIso();
+    const [day, count] = (rows[0]?.value ?? "").split("|");
+    const decision = applyTokenBudget(Number(count) || 0, day || "", today, tokens, GLOBAL_DAILY_TOKEN_BUDGET);
+    if (!decision.allowed) return false;
+    await query(
+      `insert into app_settings (key, value) values ($1, $2)
+       on conflict (key) do update set value = excluded.value`,
+      [BUDGET_KEY, `${today}|${decision.used}`],
+    );
+    return true;
+  });
+}
+
+export async function releaseClaudeTokens(tokens: number): Promise<void> {
+  await withTransaction(async (query) => {
+    const rows = await query<{ value: string }>("select value from app_settings where key = $1", [BUDGET_KEY]);
+    const today = todayIso();
+    const [day, count] = (rows[0]?.value ?? "").split("|");
+    if (day !== today) return;
+    const next = Math.max(0, (Number(count) || 0) - tokens);
+    await query("update app_settings set value = $2 where key = $1", [BUDGET_KEY, `${today}|${next}`]);
   });
 }
 
@@ -376,6 +406,14 @@ export async function insertInvoice(input: {
      values ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [randomUUID(), input.userId, input.number, input.customerName, input.issuedOn, input.dueOn, input.amountCents, input.status],
   );
+}
+
+export async function categoryBelongsToUser(userId: string, categoryId: string): Promise<boolean> {
+  const rows = await sql<{ id: string }>("select id from categories where id = $1 and user_id = $2", [
+    categoryId,
+    userId,
+  ]);
+  return Boolean(rows[0]);
 }
 
 export async function categoryIdByName(userId: string, name: string): Promise<string | null> {

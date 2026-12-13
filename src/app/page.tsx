@@ -83,7 +83,7 @@ async function Home({ searchParams }: { searchParams: Promise<{ notice?: string 
           <p className="mt-2 text-sm text-ink/70">For trying the product on sample books.</p>
           <p className="mt-4 font-display text-4xl">$0</p>
           <ul className="mt-4 space-y-2 text-sm">
-            <li>12 copilot questions a month</li>
+            <li>10 Claude copilot runs a day, then labelled demo mode</li>
             <li>Transactions, invoices, and CSV import</li>
             <li>Approval step before any write</li>
           </ul>
@@ -93,7 +93,7 @@ async function Home({ searchParams }: { searchParams: Promise<{ notice?: string 
           <p className="mt-2 text-sm text-paper/70">For a busier month of questions.</p>
           <p className="mt-4 font-display text-4xl text-lime">$19<span className="text-lg text-paper/70">/month</span></p>
           <ul className="mt-4 space-y-2 text-sm">
-            <li>300 copilot questions a month</li>
+            <li>50 Claude copilot runs a day, then labelled demo mode</li>
             <li>Stripe Checkout in test mode, then the customer portal</li>
             <li>Same tools and the same approval step</li>
           </ul>

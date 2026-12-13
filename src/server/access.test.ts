@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "../domain/csv";
 import { handleStripeEvent, planForStatus } from "./billing";
-import { ensureUser, insertTransaction, loadUserLedger, recordStripeEvent } from "./repo";
+import { categoryBelongsToUser, ensureUser, insertTransaction, loadUserLedger, recordStripeEvent } from "./repo";
 
 describe("tenant isolation", () => {
   it("keeps each user's books separate", async () => {
@@ -21,6 +21,17 @@ describe("tenant isolation", () => {
     expect(bea.transactions.every((row) => row.user_id === "user_b")).toBe(true);
     expect(bea.transactions.some((row) => row.description.includes("Secret vendor"))).toBe(false);
     expect(ada.invoices.some((row) => row.number === "INV-1041")).toBe(true);
+  });
+
+  it("accepts only a category that belongs to the signed-in user", async () => {
+    await ensureUser("user_cat_a", "cata@example.com", "Ada");
+    await ensureUser("user_cat_b", "catb@example.com", "Bea");
+    const ada = await loadUserLedger("user_cat_a");
+    const own = ada.categories[0]?.id;
+    expect(own).toBeTruthy();
+    expect(await categoryBelongsToUser("user_cat_a", own as string)).toBe(true);
+    expect(await categoryBelongsToUser("user_cat_b", own as string)).toBe(false);
+    expect(await categoryBelongsToUser("user_cat_a", "cat_does_not_exist")).toBe(false);
   });
 });
 

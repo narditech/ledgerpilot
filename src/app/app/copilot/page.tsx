@@ -18,7 +18,12 @@ export default async function CopilotPage() {
           {mode.mode === "demo"
             ? "Demo mode is on because no Anthropic key is configured. Answers come from a deterministic planner over your books, and the label stays visible."
             : `Answers use ${mode.label} with tools on your books. Writes still wait for approval.`}
-          {account ? ` ${account.agent_runs_used} of ${account.limit} questions used on the ${account.plan} plan this month.` : ""}
+          {account
+            ? ` ${Math.max(0, account.limit - account.agent_runs_used)} of ${account.limit} Claude runs left today on the ${account.plan} plan.`
+            : ""}
+        </p>
+        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink/70">
+          Privacy: questions and the book data the tools return are sent to Anthropic, the configured model provider. Use fictional demo data only, not real customer records.
         </p>
       </div>
       <CopilotPanel endpoint="/api/copilot" canApprove />

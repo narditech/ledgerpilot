@@ -38,7 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </nav>
         {account ? (
           <p className="hidden px-5 pb-6 text-xs text-paper/60 md:block">
-            {account.plan === "pro" ? "Pro" : "Free"} plan, {account.agent_runs_used}/{account.limit} questions this month
+            {account.plan === "pro" ? "Pro" : "Free"} plan, {Math.max(0, account.limit - account.agent_runs_used)} Claude runs left today
           </p>
         ) : null}
       </aside>

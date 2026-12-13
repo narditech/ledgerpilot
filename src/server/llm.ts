@@ -1,4 +1,5 @@
 import { toolContract } from "../domain/ledger";
+import { MAX_OUTPUT_TOKENS } from "../domain/usage";
 import type { Model, ModelContext, ModelTurn } from "../domain/types";
 
 export type LlmMode =
@@ -90,7 +91,7 @@ export function createAnthropicModel(options: { apiKey: string; model: string; a
           content: fresh.map((observation, index) => ({
             type: "tool_result",
             tool_use_id: ids[sent + index],
-            content: JSON.stringify(observation.result).slice(0, 12_000),
+            content: JSON.stringify(observation.result).slice(0, 4_000),
           })),
         });
         sent = ctx.observations.length;
@@ -132,7 +133,7 @@ async function postAnthropic(
 ): Promise<{ content?: ContentBlock[] }> {
   const body: Record<string, unknown> = {
     model: options.model,
-    max_tokens: 4000,
+    max_tokens: MAX_OUTPUT_TOKENS,
     system: systemPrompt(options.asOf),
     tools: toolsForModel(),
     messages,
@@ -182,7 +183,7 @@ export function createOpenAIModel(options: { apiKey: string; model: string; asOf
       for (const observation of fresh) {
         messages.push({
           role: "tool",
-          content: JSON.stringify(observation.result).slice(0, 12_000),
+          content: JSON.stringify(observation.result).slice(0, 4_000),
           tool_call_id: ids[sent],
         });
         sent += 1;
@@ -230,6 +231,7 @@ async function postOpenAI(
     body: JSON.stringify({
       model: options.model,
       temperature: 0.1,
+      max_tokens: MAX_OUTPUT_TOKENS,
       messages,
       tools: toolContract().map((tool) => ({
         type: "function",

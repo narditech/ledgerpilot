@@ -2,7 +2,7 @@
 
 Small-business bookkeeping with a finance copilot that calls tools, shows the trace, and waits for approval before it writes. Built by Francisco Nardi Filho, senior software engineer and B2B contractor via [Nardi Tech](https://github.com/narditech).
 
-The public app is published from this repository. The live URL is added here once hosting confirms it. Until then, run it locally or open the sample books at `/preview`.
+The live app is https://ledgerpilot.apps.grok.bot. Open `/preview` for sample books without an account.
 
 Anyone can sign up. Each account sees only its own books, enforced in server queries. Stripe stays in **test mode**. Without an Anthropic key the copilot still answers, and the screen says **Demo mode**.
 
@@ -70,7 +70,7 @@ Stripe Checkout and the customer portal, test mode only.
 
 Test card: **4242 4242 4242 4242**, any future expiry, any CVC, any ZIP. The billing page says this in the product.
 
-Free includes 12 copilot questions a month. Pro is $19/month and includes 300. The webhook verifies the Stripe signature and stores the event id, so a replay does not change the plan twice. Checkout completion sets Pro. Subscription updates and deletions sync the plan back.
+Free includes 10 Claude copilot runs a day. Pro is $19/month and includes 50 a day. Anonymous visitors and `/preview` always stay on the labelled demo planner. A shared daily token budget also falls back to demo mode. The webhook verifies the Stripe signature and stores the event id, so a replay does not change the plan twice. Checkout completion sets Pro. Subscription updates and deletions sync the plan back.
 
 ## Books
 

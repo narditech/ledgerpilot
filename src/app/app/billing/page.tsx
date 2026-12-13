@@ -16,7 +16,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <h1 className="font-display text-4xl text-navy">Billing</h1>
       <p className="text-sm leading-relaxed text-ink/70">
         You are on the {account?.plan === "pro" ? "Pro" : "Free"} plan
-        {account ? ` with ${account.agent_runs_used} of ${account.limit} copilot questions used this month.` : "."} Pro is $19 a month and raises the limit to 300.
+        {account ? ` with ${Math.max(0, account.limit - account.agent_runs_used)} of ${account.limit} Claude runs left today.` : "."} Pro is $19 a month and raises the daily cap from 10 to 50.
       </p>
       {params.status === "success" ? <p className="rounded-2xl bg-lime/60 px-4 py-3 text-sm">Checkout returned. The plan updates when Stripe sends the signed webhook.</p> : null}
       {params.status === "cancel" ? <p className="text-sm text-ink/60">Checkout was cancelled. No charge was made.</p> : null}

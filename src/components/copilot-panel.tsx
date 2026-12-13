@@ -17,6 +17,7 @@ type Payload = {
   mode_label: string;
   answer: Answer & { actions?: Action[] };
   traces: Trace[];
+  usage?: { remaining: number; limit: number };
   error?: string;
 };
 
@@ -109,6 +110,9 @@ export function CopilotPanel({ endpoint, canApprove }: { endpoint: string; canAp
         {payload ? (
           <div className="mt-6 space-y-4">
             <p className="text-xs uppercase tracking-[0.16em] text-moss">{payload.mode_label}</p>
+            {payload.usage ? (
+              <p className="text-sm text-ink/60">{payload.usage.remaining} of {payload.usage.limit} Claude runs left today.</p>
+            ) : null}
             <p className="text-lg leading-relaxed">{payload.answer.answer}</p>
             {payload.answer.highlights.length > 0 ? (
               <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">

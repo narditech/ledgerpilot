@@ -100,7 +100,7 @@ export type AgentResult = {
   retries: number;
 };
 
-export const PLAN_LIMITS = { free: 12, pro: 300 } as const;
+export const PLAN_LIMITS = { free: 10, pro: 50 } as const;
 export type Plan = keyof typeof PLAN_LIMITS;
 
 export const WRITE_TOOLS = ["categorize_transactions", "apply_reconciliation"] as const;

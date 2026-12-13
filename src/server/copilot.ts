@@ -4,41 +4,77 @@ import { createDemoModel } from "../domain/demo";
 import { materializeSample } from "../domain/ledger";
 import { withLedgerMcp } from "../domain/mcp";
 import type { Answer, Trace } from "../domain/types";
+import { MAX_OUTPUT_TOKENS, selectCopilotMode } from "../domain/usage";
 import { HttpError } from "./http";
-import { createProviderModel, resolveLlm } from "./llm";
-import { consumeRun, loadUserLedger, refundRun, saveRun } from "./repo";
+import { createProviderModel, resolveLlm, type LlmMode } from "./llm";
+import { consumeRun, getAccount, loadUserLedger, refundRun, releaseClaudeTokens, reserveClaudeTokens, saveRun } from "./repo";
 
 export async function askUser(userId: string, question: string) {
   const cleaned = question.trim();
   if (!cleaned || cleaned.length > 2000) throw new HttpError("Ask a question of 2000 characters or fewer.", 400);
   const asOf = todayIso();
-  const mode = resolveLlm();
-  const gate = await consumeRun(userId);
-  if (!gate.ok) {
-    throw new HttpError(`This ${gate.plan} plan includes ${gate.limit} copilot questions this month.`, 402);
+  const configured = resolveLlm();
+  const account = await getAccount(userId);
+  const remaining = account ? Math.max(0, account.limit - account.agent_runs_used) : 0;
+  const choice = selectCopilotMode({
+    signedIn: true,
+    providerConfigured: configured.mode !== "demo",
+    withinUserCap: remaining > 0,
+    withinBudget: true,
+  });
+  let active: LlmMode = configured.mode === "demo" ? configured : { mode: "demo", label: "Demo mode" };
+  let label = active.label;
+  let charged = false;
+  let budgetHeld = false;
+  if (choice === "provider" && configured.mode !== "demo") {
+    const reserved = await reserveClaudeTokens(MAX_OUTPUT_TOKENS);
+    if (!reserved) {
+      label = "Demo mode. The shared daily model budget is used up.";
+    } else {
+      budgetHeld = true;
+      const gate = await consumeRun(userId);
+      if (!gate.ok) {
+        await releaseClaudeTokens(MAX_OUTPUT_TOKENS);
+        budgetHeld = false;
+        label = "Demo mode. Daily Claude runs are used up.";
+      } else {
+        charged = true;
+        active = configured;
+        label = configured.label;
+      }
+    }
+  } else if (configured.mode !== "demo" && remaining <= 0) {
+    label = "Demo mode. Daily Claude runs are used up.";
   }
   try {
     const ledger = await loadUserLedger(userId);
-    const provider = createProviderModel(mode, asOf);
+    const provider = active.mode === "demo" ? null : createProviderModel(active, asOf);
     const model = provider ?? createDemoModel(asOf);
     const result = await withLedgerMcp(ledger, userId, (tools) => runAgent({ question: cleaned, asOf, model, tools }));
     const saved = await saveRun({
       userId,
       question: cleaned,
-      mode: mode.mode,
+      mode: active.mode,
       answer: result.answer,
       traces: result.traces,
     });
+    const after = await getAccount(userId);
     return {
       run_id: saved.runId,
-      mode: mode.mode,
-      mode_label: mode.label,
+      mode: active.mode,
+      mode_label: label,
       answer: withActionIds(result.answer, saved.actions),
       traces: result.traces,
-      usage: { used: gate.used, limit: gate.limit, plan: gate.plan },
+      usage: {
+        used: after?.agent_runs_used ?? account?.agent_runs_used ?? 0,
+        limit: after?.limit ?? account?.limit ?? 0,
+        plan: after?.plan ?? account?.plan ?? "free",
+        remaining: after ? Math.max(0, after.limit - after.agent_runs_used) : remaining,
+      },
     };
   } catch (error) {
-    await refundRun(userId);
+    if (charged) await refundRun(userId);
+    if (budgetHeld) await releaseClaudeTokens(MAX_OUTPUT_TOKENS);
     if (error instanceof HttpError) throw error;
     const message = error instanceof Error ? error.message : "The copilot failed.";
     throw new HttpError(message.slice(0, 300), 502);
