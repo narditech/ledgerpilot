@@ -1,4 +1,5 @@
-import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import { NextResponse, NextRequest, type NextFetchEvent } from "next/server";
+import { publicHostFor, hostSeenByServer } from "@/server/public-host";
 
 const publicPaths = [
   /^\/$/,
@@ -43,7 +44,24 @@ export default async function middleware(req: NextRequest, event: NextFetchEvent
   const handler = clerkMiddleware(async (session, request) => {
     if (!isPublicRoute(request)) await session.protect();
   });
-  return handler(req, event);
+  return handler(requestOnPublicHost(req), event);
+}
+
+function requestOnPublicHost(req: NextRequest): NextRequest {
+  const replacement = publicHostFor(hostSeenByServer(req.headers.get("x-forwarded-host"), req.headers.get("host")));
+  if (!replacement) return req;
+  const headers = new Headers(req.headers);
+  headers.set("x-forwarded-host", replacement);
+  headers.set("x-forwarded-proto", "https");
+  const url = req.nextUrl.clone();
+  url.protocol = "https:";
+  url.host = replacement;
+  return new NextRequest(url, {
+    method: req.method,
+    headers,
+    body: req.body,
+    duplex: "half",
+  });
 }
 
 export const config = {
