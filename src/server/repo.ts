@@ -221,6 +221,24 @@ export async function releaseClaudeTokens(tokens: number): Promise<void> {
   });
 }
 
+export async function allowRate(bucketKey: string, limit: number, windowMs: number): Promise<boolean> {
+  return withTransaction(async (query) => {
+    const now = Date.now();
+    await query("delete from rate_hits where hit_ms < $1", [now - 86_400_000]);
+    const rows = await query<{ n: number | string }>(
+      "select count(*)::int as n from rate_hits where bucket_key = $1 and hit_ms > $2",
+      [bucketKey, now - windowMs],
+    );
+    if (asNumber(rows[0]?.n ?? 0) >= limit) return false;
+    await query("insert into rate_hits (id, bucket_key, hit_ms) values ($1, $2, $3)", [
+      randomUUID(),
+      bucketKey,
+      now,
+    ]);
+    return true;
+  });
+}
+
 export async function refundRun(userId: string): Promise<void> {
   await sql("update users set agent_runs_used = greatest(agent_runs_used - 1, 0) where id = $1", [userId]);
 }

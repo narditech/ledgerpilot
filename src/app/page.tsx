@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { HealthPills } from "@/components/health-pills";
 import { clerkConfigured } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
@@ -46,9 +45,6 @@ async function Home({ searchParams }: { searchParams: Promise<{ notice?: string 
                 Create an account
               </Link>
             ) : null}
-          </div>
-          <div className="mt-6">
-            <HealthPills />
           </div>
           {params.notice === "auth" ? (
             <p className="mt-4 text-sm text-clay">Sign-in is not live until the Clerk keys are added. The sample books still work.</p>

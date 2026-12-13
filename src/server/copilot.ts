@@ -2,6 +2,7 @@ import { runAgent } from "../domain/agent";
 import { todayIso } from "../domain/dates";
 import { createDemoModel } from "../domain/demo";
 import { materializeSample } from "../domain/ledger";
+import { screenQuestion } from "../domain/screen";
 import { withLedgerMcp } from "../domain/mcp";
 import type { Answer, Trace } from "../domain/types";
 import { MAX_OUTPUT_TOKENS, selectCopilotMode } from "../domain/usage";
@@ -13,6 +14,30 @@ export async function askUser(userId: string, question: string) {
   const cleaned = question.trim();
   if (!cleaned || cleaned.length > 2000) throw new HttpError("Ask a question of 2000 characters or fewer.", 400);
   const asOf = todayIso();
+  const screened = screenQuestion(cleaned, asOf);
+  if (!screened.ok) {
+    const account = await getAccount(userId);
+    const remaining = account ? Math.max(0, account.limit - account.agent_runs_used) : 0;
+    return {
+      run_id: "",
+      mode: "demo",
+      mode_label: "Demo mode",
+      answer: {
+        answer: screened.reason,
+        highlights: [],
+        proposed_actions: [],
+        refused: true,
+        refusal_reason: screened.reason,
+      },
+      traces: [{ step: 1, kind: "guardrail" as const, name: screened.code, payload: { reason: screened.reason } }],
+      usage: {
+        used: account?.agent_runs_used ?? 0,
+        limit: account?.limit ?? 0,
+        plan: account?.plan ?? "free",
+        remaining,
+      },
+    };
+  }
   const configured = resolveLlm();
   const account = await getAccount(userId);
   const remaining = account ? Math.max(0, account.limit - account.agent_runs_used) : 0;
@@ -76,8 +101,7 @@ export async function askUser(userId: string, question: string) {
     if (charged) await refundRun(userId);
     if (budgetHeld) await releaseClaudeTokens(MAX_OUTPUT_TOKENS);
     if (error instanceof HttpError) throw error;
-    const message = error instanceof Error ? error.message : "The copilot failed.";
-    throw new HttpError(message.slice(0, 300), 502);
+    throw new HttpError("The copilot failed.", 502);
   }
 }
 

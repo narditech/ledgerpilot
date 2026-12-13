@@ -1,18 +1,12 @@
-import { clerkConfigured } from "@/server/auth";
-import { stripeConfigured } from "@/server/billing";
-import { resolveLlm } from "@/server/llm";
+import { sql } from "@/server/db";
 
 export const dynamic = "force-dynamic";
 
-export function GET() {
-  const llm = resolveLlm();
-  return Response.json({
-    ok: true,
-    clerk: clerkConfigured(),
-    stripe: stripeConfigured(),
-    webhook: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
-    llm: llm.mode,
-    llm_label: llm.label,
-    database: process.env.DATABASE_URL?.trim() ? "postgres" : "local",
-  });
+export async function GET() {
+  try {
+    await sql("select 1 as ok");
+    return Response.json({ ok: true });
+  } catch {
+    return Response.json({ ok: false }, { status: 503 });
+  }
 }

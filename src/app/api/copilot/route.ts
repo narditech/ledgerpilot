@@ -1,7 +1,8 @@
 import { requireUser } from "@/server/auth";
 import { askUser } from "@/server/copilot";
 import { IP_RATE_LIMIT, RATE_WINDOW_MS, USER_RATE_LIMIT } from "@/domain/usage";
-import { jsonError, rateLimit, rejectCrossSite } from "@/server/http";
+import { jsonError, rejectCrossSite } from "@/server/http";
+import { allowRate } from "@/server/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,9 @@ export async function POST(req: Request) {
   try {
     const user = await requireUser();
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-    if (!rateLimit(`copilot-ip:${ip}`, IP_RATE_LIMIT, RATE_WINDOW_MS) || !rateLimit(`copilot-user:${user.id}`, USER_RATE_LIMIT, RATE_WINDOW_MS)) {
+    const ipAllowed = await allowRate(`copilot-ip:${ip}`, IP_RATE_LIMIT, RATE_WINDOW_MS);
+    const userAllowed = await allowRate(`copilot-user:${user.id}`, USER_RATE_LIMIT, RATE_WINDOW_MS);
+    if (!ipAllowed || !userAllowed) {
       return Response.json({ error: "Too many copilot questions. Try again in a minute." }, { status: 429 });
     }
     const body = (await req.json()) as { question?: string };
