@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
 import { BillingActions } from "@/components/billing-actions";
+import { landingHeaderAccount, landingHeroAccount } from "@/domain/landing-nav";
 import { clerkConfigured } from "@/server/auth";
 import { stripeConfigured } from "@/server/billing";
 import { sql } from "@/server/db";
@@ -14,10 +15,12 @@ export default function HomePage({ searchParams }: { searchParams: Promise<{ not
 async function Home({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const params = await searchParams;
   const clerk = clerkConfigured();
+  let signedIn = false;
   let proViewer: { hasCustomer: boolean } | null = null;
   if (clerk) {
     const session = await auth();
     if (session.userId) {
+      signedIn = true;
       const rows = await sql<{ plan: string; stripe_customer_id: string | null }>(
         "select plan, stripe_customer_id from users where id = $1",
         [session.userId],
@@ -25,6 +28,8 @@ async function Home({ searchParams }: { searchParams: Promise<{ notice?: string 
       if (rows[0]?.plan === "pro") proViewer = { hasCustomer: Boolean(rows[0].stripe_customer_id) };
     }
   }
+  const headerAccount = landingHeaderAccount({ clerk, signedIn });
+  const heroAccount = landingHeroAccount({ clerk, signedIn });
   return (
     <main>
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
@@ -35,7 +40,11 @@ async function Home({ searchParams }: { searchParams: Promise<{ notice?: string 
           <Link href="/preview" className="btn-ghost">
             Try sample books
           </Link>
-          {clerk ? (
+          {headerAccount === "dashboard" ? (
+            <Link href="/app" className="btn-primary">
+              Dashboard
+            </Link>
+          ) : headerAccount === "sign-in" ? (
             <Link href="/sign-in" className="btn-primary">
               Sign in
             </Link>
@@ -55,7 +64,11 @@ async function Home({ searchParams }: { searchParams: Promise<{ notice?: string 
             <Link href="/preview" className="btn-primary">
               Ask the sample copilot
             </Link>
-            {clerk ? (
+            {heroAccount === "dashboard" ? (
+              <Link href="/app" className="btn-ghost">
+                Dashboard
+              </Link>
+            ) : heroAccount === "sign-up" ? (
               <Link href="/sign-up" className="btn-ghost">
                 Create an account
               </Link>
