@@ -41,15 +41,40 @@ export async function ensureUser(id: string, email: string | null, displayName: 
     [id],
   );
   if (asNumber(existing[0]?.n ?? 0) === 0) await seedUser(id);
-  await replaceLeakedIds(id);
+  await hideLegacyIds(id);
+}
+
+// Hiding old ids is cosmetic: if it fails, log it and keep serving the books.
+async function hideLegacyIds(userId: string): Promise<void> {
+  try {
+    await replaceLeakedIds(userId);
+  } catch (error) {
+    console.error("replaceLeakedIds failed", error);
+  }
 }
 
 function containsAccountId(recordId: string, userId: string): boolean {
   return userId.length > 0 && recordId.includes(userId);
 }
 
+async function hasLeakedIds(userId: string): Promise<boolean> {
+  const rows = await sql<{ found: boolean }>(
+    `select exists (
+       select 1 from categories where user_id = $1 and strpos(id, $1) > 0
+       union all select 1 from transactions where user_id = $1 and strpos(id, $1) > 0
+       union all select 1 from invoices where user_id = $1 and strpos(id, $1) > 0
+       union all select 1 from reconciliation_matches where user_id = $1 and strpos(id, $1) > 0
+     ) as found`,
+    [userId],
+  );
+  return Boolean(rows[0]?.found);
+}
+
 export async function replaceLeakedIds(userId: string): Promise<void> {
+  if (!userId || !(await hasLeakedIds(userId))) return;
   await withTransaction(async (query) => {
+    // Pages load in parallel, so two requests can try this at once: one at a time per account.
+    await query("select pg_advisory_xact_lock(hashtext($1))", [`ledgerpilot:ids:${userId}`]);
     const rewrite = async (table: "categories" | "transactions" | "invoices" | "reconciliation_matches", columns: string) => {
       const rows = await query<{ id: string }>(`select id from ${table} where user_id = $1`, [userId]);
       for (const row of rows) {
@@ -182,7 +207,7 @@ export async function getAccount(userId: string): Promise<Account | null> {
 }
 
 export async function loadUserLedger(userId: string): Promise<Ledger> {
-  await replaceLeakedIds(userId);
+  await hideLegacyIds(userId);
   const categories = await sql<{ id: string; user_id: string; name: string; kind: "income" | "expense" }>(
     "select id, user_id, name, kind from categories where user_id = $1",
     [userId],
