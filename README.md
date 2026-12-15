@@ -70,7 +70,7 @@ Stripe Checkout and the customer portal, test mode only.
 
 Test card: **4242 4242 4242 4242**, any future expiry, any CVC, any ZIP. The billing page says this in the product.
 
-Free includes 10 Claude copilot runs a day. Pro is $19/month and includes 50 a day. Those daily counts, the shared token budget, and the per-minute rate limits are rows in Postgres, so they still apply when more than one server is running. Anonymous visitors and `/preview` always stay on the labelled demo mode. The live model path uses the same early question screen as demo mode. The webhook verifies the Stripe signature and stores the event id, so a replay does not change the plan twice. Checkout looks up or creates the $19 test price with the Stripe test secret. No separate price id is required. Checkout completion sets Pro. Subscription updates and deletions sync the plan back.
+Free includes 10 Claude copilot runs a day. Pro is $19/month and includes 50 a day. Those daily run counts, each account's token budget, and the per-minute rate limits are rows in Postgres, so they still apply when more than one server is running. Rate limits use the platform client IP (the rightmost trusted hop), not the first forwarded address. Anonymous visitors and `/preview` always stay on the labelled demo mode. The live model path uses the same early question screen as demo mode. The webhook verifies the Stripe signature and stores the event id, so a replay does not change the plan twice. Checkout looks up or creates the $19 test price with the Stripe test secret. No separate price id is required. Checkout completion sets Pro. Subscription updates and deletions sync the plan back.
 
 ## Books
 

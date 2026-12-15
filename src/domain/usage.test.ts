@@ -74,8 +74,10 @@ describe("copilot credit policy", () => {
     expect(await allowRate(key, 2, 60_000)).toBe(false);
   });
 
-  it("reserves tokens against the shared daily budget", async () => {
-    expect(await reserveClaudeTokens(MAX_OUTPUT_TOKENS)).toBe(true);
-    expect(await reserveClaudeTokens(50_000)).toBe(false);
+  it("keeps each account's Claude token budget separate", async () => {
+    expect(await reserveClaudeTokens("user_budget_a", 49_000)).toBe(true);
+    expect(await reserveClaudeTokens("user_budget_b", 40_000)).toBe(true);
+    expect(await reserveClaudeTokens("user_budget_a", 2_000)).toBe(false);
+    expect(await reserveClaudeTokens("user_budget_b", MAX_OUTPUT_TOKENS)).toBe(true);
   });
 });

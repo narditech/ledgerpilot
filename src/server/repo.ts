@@ -5,7 +5,7 @@ import {
   categorizeTransactions,
   materializeSample,
 } from "../domain/ledger";
-import { applyTokenBudget, GLOBAL_DAILY_TOKEN_BUDGET, planLimit, runsUsedToday } from "../domain/usage";
+import { ACCOUNT_DAILY_TOKEN_BUDGET, applyTokenBudget, planLimit, runsUsedToday } from "../domain/usage";
 import { PLAN_LIMITS, type Answer, type Ledger, type Plan, type Trace } from "../domain/types";
 import { sql, withTransaction, type Query } from "./db";
 
@@ -284,32 +284,42 @@ export async function consumeRun(userId: string): Promise<{ ok: boolean; used: n
   });
 }
 
-const BUDGET_KEY = "claude_token_budget";
-
-export async function reserveClaudeTokens(tokens: number): Promise<boolean> {
+export async function reserveClaudeTokens(userId: string, tokens: number): Promise<boolean> {
   return withTransaction(async (query) => {
-    const rows = await query<{ value: string }>("select value from app_settings where key = $1", [BUDGET_KEY]);
     const today = todayIso();
-    const [day, count] = (rows[0]?.value ?? "").split("|");
-    const decision = applyTokenBudget(Number(count) || 0, day || "", today, tokens, GLOBAL_DAILY_TOKEN_BUDGET);
+    const rows = await query<{ day: unknown; tokens: number | string }>(
+      "select day, tokens from claude_token_budgets where user_id = $1",
+      [userId],
+    );
+    const row = rows[0];
+    const decision = applyTokenBudget(
+      row ? asNumber(row.tokens) : 0,
+      row ? asDate(row.day) : "",
+      today,
+      tokens,
+      ACCOUNT_DAILY_TOKEN_BUDGET,
+    );
     if (!decision.allowed) return false;
     await query(
-      `insert into app_settings (key, value) values ($1, $2)
-       on conflict (key) do update set value = excluded.value`,
-      [BUDGET_KEY, `${today}|${decision.used}`],
+      `insert into claude_token_budgets (user_id, day, tokens) values ($1, $2, $3)
+       on conflict (user_id) do update set day = excluded.day, tokens = excluded.tokens`,
+      [userId, today, decision.used],
     );
     return true;
   });
 }
 
-export async function releaseClaudeTokens(tokens: number): Promise<void> {
+export async function releaseClaudeTokens(userId: string, tokens: number): Promise<void> {
   await withTransaction(async (query) => {
-    const rows = await query<{ value: string }>("select value from app_settings where key = $1", [BUDGET_KEY]);
     const today = todayIso();
-    const [day, count] = (rows[0]?.value ?? "").split("|");
-    if (day !== today) return;
-    const next = Math.max(0, (Number(count) || 0) - tokens);
-    await query("update app_settings set value = $2 where key = $1", [BUDGET_KEY, `${today}|${next}`]);
+    const rows = await query<{ day: unknown; tokens: number | string }>(
+      "select day, tokens from claude_token_budgets where user_id = $1",
+      [userId],
+    );
+    const row = rows[0];
+    if (!row || asDate(row.day) !== today) return;
+    const next = Math.max(0, asNumber(row.tokens) - tokens);
+    await query("update claude_token_budgets set tokens = $2 where user_id = $1", [userId, next]);
   });
 }
 

@@ -52,14 +52,14 @@ export async function askUser(userId: string, question: string) {
   let charged = false;
   let budgetHeld = false;
   if (choice === "provider" && configured.mode !== "demo") {
-    const reserved = await reserveClaudeTokens(MAX_OUTPUT_TOKENS);
+    const reserved = await reserveClaudeTokens(userId, MAX_OUTPUT_TOKENS);
     if (!reserved) {
-      label = "Demo mode. The shared daily model budget is used up.";
+      label = "Demo mode. Your daily model budget is used up.";
     } else {
       budgetHeld = true;
       const gate = await consumeRun(userId);
       if (!gate.ok) {
-        await releaseClaudeTokens(MAX_OUTPUT_TOKENS);
+        await releaseClaudeTokens(userId, MAX_OUTPUT_TOKENS);
         budgetHeld = false;
         label = "Demo mode. Daily Claude runs are used up.";
       } else {
@@ -99,7 +99,7 @@ export async function askUser(userId: string, question: string) {
     };
   } catch (error) {
     if (charged) await refundRun(userId);
-    if (budgetHeld) await releaseClaudeTokens(MAX_OUTPUT_TOKENS);
+    if (budgetHeld) await releaseClaudeTokens(userId, MAX_OUTPUT_TOKENS);
     if (error instanceof HttpError) throw error;
     throw new HttpError("The copilot failed.", 502);
   }

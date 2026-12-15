@@ -1,3 +1,4 @@
+import { clientIp } from "@/server/client-ip";
 import { requireUser } from "@/server/auth";
 import { askUser } from "@/server/copilot";
 import { IP_RATE_LIMIT, RATE_WINDOW_MS, USER_RATE_LIMIT } from "@/domain/usage";
@@ -11,7 +12,7 @@ export async function POST(req: Request) {
   if (blocked) return blocked;
   try {
     const user = await requireUser();
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    const ip = clientIp(req.headers);
     const ipAllowed = await allowRate(`copilot-ip:${ip}`, IP_RATE_LIMIT, RATE_WINDOW_MS);
     const userAllowed = await allowRate(`copilot-user:${user.id}`, USER_RATE_LIMIT, RATE_WINDOW_MS);
     if (!ipAllowed || !userAllowed) {

@@ -1,7 +1,7 @@
 import { PLAN_LIMITS, type Plan } from "./types";
 
 export const MAX_OUTPUT_TOKENS = 1024;
-export const GLOBAL_DAILY_TOKEN_BUDGET = 50_000;
+export const ACCOUNT_DAILY_TOKEN_BUDGET = 50_000;
 export const USER_RATE_LIMIT = 8;
 export const IP_RATE_LIMIT = 20;
 export const RATE_WINDOW_MS = 60_000;
@@ -19,7 +19,7 @@ export function applyTokenBudget(
   day: string,
   today: string,
   reserve: number,
-  budget = GLOBAL_DAILY_TOKEN_BUDGET,
+  budget = ACCOUNT_DAILY_TOKEN_BUDGET,
 ): { allowed: boolean; used: number } {
   const current = day === today ? usedTokens : 0;
   if (reserve < 1 || current + reserve > budget) return { allowed: false, used: current };
