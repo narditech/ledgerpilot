@@ -3,7 +3,7 @@ import { parseCsv } from "@/domain/csv";
 import { dollarsToCents } from "@/domain/money";
 import { requireUser } from "@/server/auth";
 import { jsonError, rejectCrossSite } from "@/server/http";
-import { categoryBelongsToUser, categoryIdByName, insertTransaction } from "@/server/repo";
+import { allowUserWrite, categoryBelongsToUser, categoryIdByName, insertTransaction } from "@/server/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +12,9 @@ export async function POST(req: Request) {
   if (blocked) return blocked;
   try {
     const user = await requireUser();
+    if (!(await allowUserWrite(user.id, "transactions"))) {
+      return Response.json({ error: "Too many transactions. Try again in a minute." }, { status: 429 });
+    }
     const body = (await req.json()) as {
       posted_on?: string;
       description?: string;

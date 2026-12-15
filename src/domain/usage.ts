@@ -2,8 +2,11 @@ import { PLAN_LIMITS, type Plan } from "./types";
 
 export const MAX_OUTPUT_TOKENS = 1024;
 export const ACCOUNT_DAILY_TOKEN_BUDGET = 50_000;
+export const GLOBAL_DAILY_TOKEN_BUDGET = 100_000;
+export const ASSISTANT_BREAK_MESSAGE = "The AI assistant is taking a break for today. Try again tomorrow.";
 export const USER_RATE_LIMIT = 8;
 export const IP_RATE_LIMIT = 20;
+export const WRITE_RATE_LIMIT = 30;
 export const RATE_WINDOW_MS = 60_000;
 
 export function runsUsedToday(used: number, periodStart: string, today: string): number {

@@ -5,7 +5,7 @@ import { materializeSample } from "../domain/ledger";
 import { screenQuestion } from "../domain/screen";
 import { withLedgerMcp } from "../domain/mcp";
 import type { Answer, Trace } from "../domain/types";
-import { MAX_OUTPUT_TOKENS, selectCopilotMode } from "../domain/usage";
+import { ASSISTANT_BREAK_MESSAGE, MAX_OUTPUT_TOKENS, selectCopilotMode } from "../domain/usage";
 import { HttpError } from "./http";
 import { createProviderModel, resolveLlm, type LlmMode } from "./llm";
 import { consumeRun, getAccount, loadUserLedger, refundRun, releaseClaudeTokens, reserveClaudeTokens, saveRun } from "./repo";
@@ -53,7 +53,28 @@ export async function askUser(userId: string, question: string) {
   let budgetHeld = false;
   if (choice === "provider" && configured.mode !== "demo") {
     const reserved = await reserveClaudeTokens(userId, MAX_OUTPUT_TOKENS);
-    if (!reserved) {
+    if (reserved === "global") {
+      return {
+        run_id: "",
+        mode: "demo",
+        mode_label: ASSISTANT_BREAK_MESSAGE,
+        answer: {
+          answer: ASSISTANT_BREAK_MESSAGE,
+          highlights: [],
+          proposed_actions: [],
+          refused: false,
+          refusal_reason: null,
+        },
+        traces: [],
+        usage: {
+          used: account?.agent_runs_used ?? 0,
+          limit: account?.limit ?? 0,
+          plan: account?.plan ?? "free",
+          remaining,
+        },
+      };
+    }
+    if (reserved !== "ok") {
       label = "Demo mode. Your daily model budget is used up.";
     } else {
       budgetHeld = true;

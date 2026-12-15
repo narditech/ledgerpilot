@@ -5,7 +5,15 @@ import {
   categorizeTransactions,
   materializeSample,
 } from "../domain/ledger";
-import { ACCOUNT_DAILY_TOKEN_BUDGET, applyTokenBudget, planLimit, runsUsedToday } from "../domain/usage";
+import {
+  ACCOUNT_DAILY_TOKEN_BUDGET,
+  GLOBAL_DAILY_TOKEN_BUDGET,
+  WRITE_RATE_LIMIT,
+  applyTokenBudget,
+  planLimit,
+  runsUsedToday,
+  RATE_WINDOW_MS,
+} from "../domain/usage";
 import { PLAN_LIMITS, type Answer, type Ledger, type Plan, type Trace } from "../domain/types";
 import { sql, withTransaction, type Query } from "./db";
 
@@ -284,8 +292,12 @@ export async function consumeRun(userId: string): Promise<{ ok: boolean; used: n
   });
 }
 
-export async function reserveClaudeTokens(userId: string, tokens: number): Promise<boolean> {
+export async function reserveClaudeTokens(userId: string, tokens: number): Promise<"ok" | "account" | "global"> {
   return withTransaction(async (query) => {
+    await query(
+      "insert into app_settings (key, value) values ('claude_global_lock', '1') on conflict (key) do nothing",
+    );
+    await query("select value from app_settings where key = 'claude_global_lock' for update");
     const today = todayIso();
     const rows = await query<{ day: unknown; tokens: number | string }>(
       "select day, tokens from claude_token_budgets where user_id = $1",
@@ -299,14 +311,24 @@ export async function reserveClaudeTokens(userId: string, tokens: number): Promi
       tokens,
       ACCOUNT_DAILY_TOKEN_BUDGET,
     );
-    if (!decision.allowed) return false;
+    if (!decision.allowed) return "account";
+    const sumRows = await query<{ tokens: number | string }>(
+      "select coalesce(sum(tokens), 0) as tokens from claude_token_budgets where day = $1",
+      [today],
+    );
+    const global = applyTokenBudget(asNumber(sumRows[0]?.tokens ?? 0), today, today, tokens, GLOBAL_DAILY_TOKEN_BUDGET);
+    if (!global.allowed) return "global";
     await query(
       `insert into claude_token_budgets (user_id, day, tokens) values ($1, $2, $3)
        on conflict (user_id) do update set day = excluded.day, tokens = excluded.tokens`,
       [userId, today, decision.used],
     );
-    return true;
+    return "ok";
   });
+}
+
+export async function allowUserWrite(userId: string, kind: "transactions" | "invoices"): Promise<boolean> {
+  return allowRate(`write:${kind}:${userId}`, WRITE_RATE_LIMIT, RATE_WINDOW_MS);
 }
 
 export async function releaseClaudeTokens(userId: string, tokens: number): Promise<void> {

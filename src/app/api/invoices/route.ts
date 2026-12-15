@@ -2,7 +2,7 @@ import { isIsoDate } from "@/domain/dates";
 import { dollarsToCents } from "@/domain/money";
 import { requireUser } from "@/server/auth";
 import { jsonError, rejectCrossSite } from "@/server/http";
-import { insertInvoice } from "@/server/repo";
+import { allowUserWrite, insertInvoice } from "@/server/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,9 @@ export async function POST(req: Request) {
   if (blocked) return blocked;
   try {
     const user = await requireUser();
+    if (!(await allowUserWrite(user.id, "invoices"))) {
+      return Response.json({ error: "Too many invoices. Try again in a minute." }, { status: 429 });
+    }
     const body = (await req.json()) as {
       number?: string;
       customer_name?: string;
