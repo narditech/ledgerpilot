@@ -1,3 +1,5 @@
+import { hostSeenByServer, PUBLIC_APP_HOST } from "./public-host";
+
 export class HttpError extends Error {
   constructor(
     message: string,
@@ -27,7 +29,11 @@ export function publicOrigin(req: Request): string | null {
     }
   }
   const origin = req.headers.get("origin");
-  if (!origin) return null;
+  if (!origin) {
+    const seen = hostSeenByServer(req.headers.get("x-forwarded-host"), req.headers.get("host"));
+    if (seen === PUBLIC_APP_HOST || seen.endsWith(".vercel.app")) return `https://${PUBLIC_APP_HOST}`;
+    return null;
+  }
   try {
     const url = new URL(origin);
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;

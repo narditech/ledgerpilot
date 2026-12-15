@@ -54,7 +54,7 @@ Clerk, development instance `app_3NP1TcdslCy43EMCQEL964WmpU1`, sign-in with emai
 
 The publishable key is passed into `ClerkProvider` at runtime. It is not baked in with a `NEXT_PUBLIC_` variable.
 
-Add the deployed origin in the Clerk dashboard (Domains) and set the sign-in path to `/sign-in` and the sign-up path to `/sign-up`. A development instance often accepts only localhost until that origin is allowed.
+This development instance does not need the live host added under Clerk Domains. The paths in use are the fallback host `https://ledgerpilot.apps.grok.bot`, sign-in `/sign-in`, sign-up `/sign-up`, and sign-out `/`.
 
 Server routes call `auth()` and then filter every query with that user id. Tool arguments that try to pass `user_id` are refused.
 
@@ -70,7 +70,7 @@ Stripe Checkout and the customer portal, test mode only.
 
 Test card: **4242 4242 4242 4242**, any future expiry, any CVC, any ZIP. The billing page says this in the product.
 
-Free includes 10 Claude copilot runs a day. Pro is $19/month and includes 50 a day. Anonymous visitors and `/preview` always stay on the labelled demo planner. A shared daily token budget also falls back to demo mode. The webhook verifies the Stripe signature and stores the event id, so a replay does not change the plan twice. Checkout completion sets Pro. Subscription updates and deletions sync the plan back.
+Free includes 10 Claude copilot runs a day. Pro is $19/month and includes 50 a day. Those daily counts, the shared token budget, and the per-minute rate limits are rows in Postgres, so they still apply when more than one server is running. Anonymous visitors and `/preview` always stay on the labelled demo mode. The live model path uses the same early question screen as demo mode. The webhook verifies the Stripe signature and stores the event id, so a replay does not change the plan twice. Checkout looks up or creates the $19 test price with the Stripe test secret. No separate price id is required. Checkout completion sets Pro. Subscription updates and deletions sync the plan back.
 
 ## Books
 

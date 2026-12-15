@@ -40,15 +40,66 @@ export async function ensureUser(id: string, email: string | null, displayName: 
     "select count(*)::int as n from transactions where user_id = $1",
     [id],
   );
-  if (asNumber(existing[0]?.n ?? 0) > 0) return;
-  await seedUser(id);
+  if (asNumber(existing[0]?.n ?? 0) === 0) await seedUser(id);
+  await replaceLeakedIds(id);
+}
+
+function containsAccountId(recordId: string, userId: string): boolean {
+  return userId.length > 0 && recordId.includes(userId);
+}
+
+export async function replaceLeakedIds(userId: string): Promise<void> {
+  await withTransaction(async (query) => {
+    const rewrite = async (table: "categories" | "transactions" | "invoices" | "reconciliation_matches", columns: string) => {
+      const rows = await query<{ id: string }>(`select id from ${table} where user_id = $1`, [userId]);
+      for (const row of rows) {
+        if (!containsAccountId(row.id, userId)) continue;
+        const next = randomUUID();
+        await query(
+          `insert into ${table} (id, ${columns}) select $1, ${columns} from ${table} where id = $2 and user_id = $3`,
+          [next, row.id, userId],
+        );
+        if (table === "categories") {
+          await query("update transactions set category_id = $1 where category_id = $2 and user_id = $3", [next, row.id, userId]);
+        }
+        if (table === "transactions") {
+          await query("update reconciliation_matches set transaction_id = $1 where transaction_id = $2 and user_id = $3", [
+            next,
+            row.id,
+            userId,
+          ]);
+        }
+        if (table === "invoices") {
+          await query("update reconciliation_matches set invoice_id = $1 where invoice_id = $2 and user_id = $3", [
+            next,
+            row.id,
+            userId,
+          ]);
+        }
+        await query(
+          `update proposed_actions set args = replace(args::text, $1, $2)::jsonb where user_id = $3 and strpos(args::text, $1) > 0`,
+          [row.id, next, userId],
+        );
+        await query(
+          `update agent_traces set payload = replace(payload::text, $1, $2)::jsonb
+           where run_id in (select id from agent_runs where user_id = $3) and strpos(payload::text, $1) > 0`,
+          [row.id, next, userId],
+        );
+        await query(`delete from ${table} where id = $1 and user_id = $2`, [row.id, userId]);
+      }
+    };
+    await rewrite("categories", "user_id, name, kind");
+    await rewrite("transactions", "user_id, posted_on, description, amount_cents, category_id, source, created_at");
+    await rewrite("invoices", "user_id, number, customer_name, issued_on, due_on, amount_cents, status, paid_on, created_at");
+    await rewrite("reconciliation_matches", "user_id, transaction_id, invoice_id, status, confidence, created_at");
+  });
 }
 
 async function seedUser(userId: string): Promise<void> {
   const sample = materializeSample(todayIso());
   const categories = new Map<string, string>();
   for (const category of sample.categories) {
-    const id = `${userId}__${category.id}`;
+    const id = randomUUID();
     categories.set(category.id, id);
     await sql(
       `insert into categories (id, user_id, name, kind) values ($1, $2, $3, $4) on conflict (id) do nothing`,
@@ -60,7 +111,7 @@ async function seedUser(userId: string): Promise<void> {
       `insert into transactions (id, user_id, posted_on, description, amount_cents, category_id, source)
        values ($1, $2, $3, $4, $5, $6, 'sample') on conflict (id) do nothing`,
       [
-        `${userId}__${row.id}`,
+        randomUUID(),
         userId,
         row.posted_on,
         row.description,
@@ -74,7 +125,7 @@ async function seedUser(userId: string): Promise<void> {
       `insert into invoices (id, user_id, number, customer_name, issued_on, due_on, amount_cents, status, paid_on)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (id) do nothing`,
       [
-        `${userId}__${row.id}`,
+        randomUUID(),
         userId,
         row.number,
         row.customer_name,
@@ -116,6 +167,7 @@ export async function getAccount(userId: string): Promise<Account | null> {
 }
 
 export async function loadUserLedger(userId: string): Promise<Ledger> {
+  await replaceLeakedIds(userId);
   const categories = await sql<{ id: string; user_id: string; name: string; kind: "income" | "expense" }>(
     "select id, user_id, name, kind from categories where user_id = $1",
     [userId],
@@ -475,6 +527,10 @@ export async function setPlanByCustomer(customerId: string, plan: Plan, subscrip
 export async function setting(key: string): Promise<string | null> {
   const rows = await sql<{ value: string }>("select value from app_settings where key = $1", [key]);
   return rows[0]?.value ?? null;
+}
+
+export async function deleteSetting(key: string): Promise<void> {
+  await sql("delete from app_settings where key = $1", [key]);
 }
 
 export async function saveSetting(key: string, value: string): Promise<void> {

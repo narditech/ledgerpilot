@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "../domain/csv";
 import { handleStripeEvent, planForStatus } from "./billing";
+import { sql } from "./db";
 import { categoryBelongsToUser, ensureUser, insertTransaction, loadUserLedger, recordStripeEvent } from "./repo";
 
 describe("tenant isolation", () => {
@@ -32,6 +33,30 @@ describe("tenant isolation", () => {
     expect(await categoryBelongsToUser("user_cat_a", own as string)).toBe(true);
     expect(await categoryBelongsToUser("user_cat_b", own as string)).toBe(false);
     expect(await categoryBelongsToUser("user_cat_a", "cat_does_not_exist")).toBe(false);
+  });
+
+  it("does not put the account id inside book record ids", async () => {
+    const userId = "user_opaque_books";
+    await ensureUser(userId, "opaque@example.com", "Ada");
+    const books = await loadUserLedger(userId);
+    const ids = [...books.categories, ...books.transactions, ...books.invoices].map((row) => row.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.some((id) => id.includes(userId))).toBe(false);
+    expect(books.transactions.some((row) => row.description === "Figma Professional")).toBe(true);
+  });
+
+  it("rewrites stored ids that still contain the account id", async () => {
+    const userId = "user_leak_fix";
+    await ensureUser(userId, "leak@example.com", "Ada");
+    const leaked = `${userId}__shown-in-trace`;
+    await sql(
+      `insert into transactions (id, user_id, posted_on, description, amount_cents, source)
+       values ($1, $2, '2026-12-01', 'Visible trace row', -100, 'manual')`,
+      [leaked, userId],
+    );
+    const books = await loadUserLedger(userId);
+    expect(books.transactions.some((row) => row.description === "Visible trace row")).toBe(true);
+    expect(books.transactions.some((row) => row.id.includes(userId))).toBe(false);
   });
 });
 
