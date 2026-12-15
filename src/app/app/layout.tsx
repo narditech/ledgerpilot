@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { UserButton } from "@clerk/nextjs";
+import { BillingActions } from "@/components/billing-actions";
 import { clerkConfigured, requireUser } from "@/server/auth";
+import { stripeConfigured } from "@/server/billing";
+import { sql } from "@/server/db";
 import { getAccount } from "@/server/repo";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +21,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!clerkConfigured()) redirect("/?notice=auth");
   const user = await requireUser();
   const account = await getAccount(user.id);
+  const customer = await sql<{ stripe_customer_id: string | null }>(
+    "select stripe_customer_id from users where id = $1",
+    [user.id],
+  );
   return (
     <div className="min-h-screen md:grid md:grid-cols-[220px_minmax(0,1fr)]">
       <aside className="bg-navy text-paper md:min-h-screen">
@@ -36,6 +43,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </Link>
           ))}
         </nav>
+        {account?.plan === "pro" ? (
+          <div className="px-3 pb-4">
+            <BillingActions
+              stripeReady={stripeConfigured()}
+              hasCustomer={Boolean(customer[0]?.stripe_customer_id)}
+              plan="pro"
+              appearance="on-navy"
+            />
+          </div>
+        ) : null}
         {account ? (
           <p className="hidden px-5 pb-6 text-xs text-paper/60 md:block">
             {account.plan === "pro" ? "Pro" : "Free"} plan, {Math.max(0, account.limit - account.agent_runs_used)} Claude runs left today

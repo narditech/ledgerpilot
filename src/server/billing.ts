@@ -1,7 +1,16 @@
 import Stripe from "stripe";
 import { stripeBillingUrls } from "./public-host";
 import type { Plan } from "../domain/types";
+import { sql } from "./db";
 import { deleteSetting, recordStripeEvent, saveSetting, setPlan, setPlanByCustomer, setting } from "./repo";
+
+export const ALREADY_PRO_ERROR = "You already have an active Pro subscription. Manage it from Billing.";
+
+export async function checkoutBlockForUser(userId: string): Promise<string | null> {
+  const rows = await sql<{ plan: string }>("select plan from users where id = $1", [userId]);
+  if (rows[0]?.plan === "pro") return ALREADY_PRO_ERROR;
+  return null;
+}
 
 export function stripeConfigured(): boolean {
   return Boolean(process.env.STRIPE_SECRET_KEY?.trim());

@@ -25,7 +25,11 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         <p className="text-sm leading-relaxed">
           Use card 4242 4242 4242 4242, any future expiry, any CVC, and any ZIP. This is not a live charge.
         </p>
-        <BillingActions stripeReady={stripeConfigured()} hasCustomer={Boolean(rows[0]?.stripe_customer_id)} />
+        <BillingActions
+          stripeReady={stripeConfigured()}
+          hasCustomer={Boolean(rows[0]?.stripe_customer_id)}
+          plan={account?.plan === "pro" ? "pro" : "free"}
+        />
       </section>
     </main>
   );

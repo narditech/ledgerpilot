@@ -1,5 +1,9 @@
 import Link from "next/link";
+import { auth } from "@clerk/nextjs/server";
+import { BillingActions } from "@/components/billing-actions";
 import { clerkConfigured } from "@/server/auth";
+import { stripeConfigured } from "@/server/billing";
+import { sql } from "@/server/db";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +14,17 @@ export default function HomePage({ searchParams }: { searchParams: Promise<{ not
 async function Home({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const params = await searchParams;
   const clerk = clerkConfigured();
+  let proViewer: { hasCustomer: boolean } | null = null;
+  if (clerk) {
+    const session = await auth();
+    if (session.userId) {
+      const rows = await sql<{ plan: string; stripe_customer_id: string | null }>(
+        "select plan, stripe_customer_id from users where id = $1",
+        [session.userId],
+      );
+      if (rows[0]?.plan === "pro") proViewer = { hasCustomer: Boolean(rows[0].stripe_customer_id) };
+    }
+  }
   return (
     <main>
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
@@ -57,7 +72,11 @@ async function Home({ searchParams }: { searchParams: Promise<{ notice?: string 
             <li>New accounts start with fictional Northwind Studio sample data.</li>
             <li>Ask the copilot, then read the tool trace beside the answer.</li>
             <li>Approve a category or reconciliation proposal. Nothing is written before that.</li>
-            <li>Upgrade on the Free or Pro page with Stripe test card 4242 4242 4242 4242.</li>
+            <li>
+              {proViewer
+                ? "Your Pro subscription is managed in the Stripe customer portal."
+                : "Upgrade on the Free or Pro page with Stripe test card 4242 4242 4242 4242."}
+            </li>
           </ul>
         </aside>
       </section>
@@ -94,6 +113,11 @@ async function Home({ searchParams }: { searchParams: Promise<{ notice?: string 
             <li>Same tools and the same approval step</li>
           </ul>
           <p className="mt-4 text-sm text-lime">Test card 4242 4242 4242 4242, any future expiry, any CVC, any ZIP.</p>
+          {proViewer ? (
+            <div className="mt-4">
+              <BillingActions stripeReady={stripeConfigured()} hasCustomer={proViewer.hasCustomer} plan="pro" appearance="on-navy" />
+            </div>
+          ) : null}
         </article>
       </section>
       <footer className="mx-auto max-w-6xl px-6 pb-12 text-sm text-ink/60">
