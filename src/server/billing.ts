@@ -1,5 +1,5 @@
 import Stripe from "stripe";
-import { PUBLIC_APP_HOST } from "./public-host";
+import { stripeBillingUrls } from "./public-host";
 import type { Plan } from "../domain/types";
 import { deleteSetting, recordStripeEvent, saveSetting, setPlan, setPlanByCustomer, setting } from "./repo";
 
@@ -63,15 +63,16 @@ async function createProPrice(stripe: Stripe): Promise<string> {
   return price.id;
 }
 
-export async function createCheckout(input: { userId: string; email: string | null; origin: string }): Promise<string> {
+export async function createCheckout(input: { userId: string; email: string | null }): Promise<string> {
   const stripe = client();
+  const { successUrl, cancelUrl } = stripeBillingUrls();
   const open = (price: string) =>
     stripe.checkout.sessions.create({
       mode: "subscription",
       ui_mode: "hosted_page",
       line_items: [{ price, quantity: 1 }],
-      success_url: `${input.origin}/app/billing?status=success`,
-      cancel_url: `${input.origin}/app/billing?status=cancel`,
+      success_url: successUrl,
+      cancel_url: cancelUrl,
       client_reference_id: input.userId.slice(0, 200),
       customer_email: input.email || undefined,
       metadata: { user_id: input.userId },
@@ -112,8 +113,9 @@ function isMissingResource(error: unknown): boolean {
   return error instanceof Stripe.errors.StripeInvalidRequestError && error.code === "resource_missing";
 }
 
-export async function createPortal(input: { customerId: string; origin: string }): Promise<string> {
+export async function createPortal(input: { customerId: string }): Promise<string> {
   const stripe = client();
+  const { portalReturnUrl } = stripeBillingUrls();
   let configuration = await setting("stripe_portal_configuration_id");
   if (!configuration) {
     const created = await stripe.billingPortal.configurations.create({
@@ -129,7 +131,7 @@ export async function createPortal(input: { customerId: string; origin: string }
   }
   const session = await stripe.billingPortal.sessions.create({
     customer: input.customerId,
-    return_url: `${input.origin}/app/billing`,
+    return_url: portalReturnUrl,
     configuration,
   });
   return session.url;
