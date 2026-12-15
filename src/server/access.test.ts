@@ -58,6 +58,49 @@ describe("tenant isolation", () => {
     expect(books.transactions.some((row) => row.description === "Visible trace row")).toBe(true);
     expect(books.transactions.some((row) => row.id.includes(userId))).toBe(false);
   });
+  it("rewrites older rows with categories and reconciliation matches without breaking the books", async () => {
+    const userId = "user_old_rows";
+    await ensureUser(userId, "old@example.com", "Ada");
+    const cat = `${userId}__cat_legacy`;
+    const txn = `${userId}__txn_legacy`;
+    const inv = `${userId}__inv_legacy`;
+    const match = `${userId}__match_legacy`;
+    await sql("insert into categories (id, user_id, name, kind) values ($1, $2, 'Legacy software', 'expense')", [cat, userId]);
+    await sql(
+      `insert into transactions (id, user_id, posted_on, description, amount_cents, category_id, source)
+       values ($1, $2, '2026-12-02', 'Legacy payment INV-9001', 5000, $3, 'manual')`,
+      [txn, userId, cat],
+    );
+    await sql(
+      `insert into invoices (id, user_id, number, customer_name, issued_on, due_on, amount_cents, status)
+       values ($1, $2, 'INV-9001', 'Legacy Co', '2026-11-01', '2026-11-15', 5000, 'open')`,
+      [inv, userId],
+    );
+    await sql(
+      `insert into reconciliation_matches (id, user_id, transaction_id, invoice_id, status, confidence)
+       values ($1, $2, $3, $4, 'proposed', 0.9)`,
+      [match, userId, txn, inv],
+    );
+
+    const books = await loadUserLedger(userId);
+    const ids = [...books.categories, ...books.transactions, ...books.invoices].map((row) => row.id);
+    expect(ids.some((id) => id.includes(userId))).toBe(false);
+    const legacyCategory = books.categories.find((row) => row.name === "Legacy software");
+    expect(legacyCategory).toBeDefined();
+    const legacyTxn = books.transactions.find((row) => row.description === "Legacy payment INV-9001");
+    expect(legacyTxn?.category_id).toBe(legacyCategory?.id);
+    const legacyInvoice = books.invoices.find((row) => row.number === "INV-9001");
+    const matches = await sql<{ id: string; transaction_id: string; invoice_id: string }>(
+      "select id, transaction_id, invoice_id from reconciliation_matches where user_id = $1",
+      [userId],
+    );
+    expect(matches).toHaveLength(1);
+    expect(matches[0].id.includes(userId)).toBe(false);
+    expect(matches[0].transaction_id).toBe(legacyTxn?.id);
+    expect(matches[0].invoice_id).toBe(legacyInvoice?.id);
+
+    await expect(loadUserLedger(userId)).resolves.toBeDefined();
+  });
 });
 
 describe("stripe plan updates", () => {

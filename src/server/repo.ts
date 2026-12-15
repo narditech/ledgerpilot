@@ -55,10 +55,19 @@ export async function replaceLeakedIds(userId: string): Promise<void> {
       for (const row of rows) {
         if (!containsAccountId(row.id, userId)) continue;
         const next = randomUUID();
-        await query(
-          `insert into ${table} (id, ${columns}) select $1, ${columns} from ${table} where id = $2 and user_id = $3`,
-          [next, row.id, userId],
-        );
+        if (table === "categories") {
+          // categories are unique on (user_id, name): copy under a placeholder name,
+          // move the references, drop the old row, then give the copy its real name.
+          await query(
+            "insert into categories (id, user_id, name, kind) select $1, user_id, $1, kind from categories where id = $2 and user_id = $3",
+            [next, row.id, userId],
+          );
+        } else {
+          await query(
+            `insert into ${table} (id, ${columns}) select $1, ${columns} from ${table} where id = $2 and user_id = $3`,
+            [next, row.id, userId],
+          );
+        }
         if (table === "categories") {
           await query("update transactions set category_id = $1 where category_id = $2 and user_id = $3", [next, row.id, userId]);
         }
@@ -85,7 +94,13 @@ export async function replaceLeakedIds(userId: string): Promise<void> {
            where run_id in (select id from agent_runs where user_id = $3) and strpos(payload::text, $1) > 0`,
           [row.id, next, userId],
         );
-        await query(`delete from ${table} where id = $1 and user_id = $2`, [row.id, userId]);
+        const removed = await query<{ name: string }>(
+          `delete from ${table} where id = $1 and user_id = $2 returning ${table === "categories" ? "name" : "id as name"}`,
+          [row.id, userId],
+        );
+        if (table === "categories" && removed[0]) {
+          await query("update categories set name = $1 where id = $2 and user_id = $3", [removed[0].name, next, userId]);
+        }
       }
     };
     await rewrite("categories", "user_id, name, kind");
