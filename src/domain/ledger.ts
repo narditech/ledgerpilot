@@ -304,13 +304,24 @@ export function applyReconciliation(
 ) {
   let confirmed = 0;
   const skipped: string[] = [];
+  // A payment settles one invoice. Proposals can go stale or repeat a transaction, so check here too.
+  const settled = new Set(
+    ledger.matches.filter((row) => row.user_id === userId && row.status === "confirmed").map((row) => row.transaction_id),
+  );
   for (const match of matches) {
     const transaction = ledger.transactions.find((row) => row.id === match.transaction_id && row.user_id === userId);
     const invoice = ledger.invoices.find((row) => row.id === match.invoice_id && row.user_id === userId);
-    if (!transaction || !invoice || invoice.status !== "open" || transaction.amount_cents !== invoice.amount_cents) {
+    if (
+      !transaction ||
+      !invoice ||
+      settled.has(transaction.id) ||
+      invoice.status !== "open" ||
+      transaction.amount_cents !== invoice.amount_cents
+    ) {
       skipped.push(match.invoice_id);
       continue;
     }
+    settled.add(transaction.id);
     invoice.status = "paid";
     invoice.paid_on = transaction.posted_on;
     ledger.matches.push({
