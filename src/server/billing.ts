@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { stripeBillingUrls } from "./public-host";
 import type { Plan } from "../domain/types";
-import { sql } from "./db";
+import { sql, withTransaction, type Query } from "./db";
 import { deleteSetting, recordStripeEvent, saveSetting, setPlan, setPlanByCustomer, setting } from "./repo";
 
 export const ALREADY_PRO_ERROR = "You already have an active Pro subscription. Manage it from Billing.";
@@ -151,16 +151,19 @@ export async function handleStripeEvent(event: {
   type: string;
   data: { object: Record<string, unknown> };
 }): Promise<{ duplicate: boolean }> {
-  const fresh = await recordStripeEvent(event.id, event.type);
-  if (!fresh) return { duplicate: true };
-  await applyStripeObject(event);
-  return { duplicate: false };
+  // Same transaction: if the plan change fails, the event id is not kept and Stripe's retry applies it.
+  return withTransaction(async (query) => {
+    const fresh = await recordStripeEvent(event.id, event.type, query);
+    if (!fresh) return { duplicate: true };
+    await applyStripeObject(event, query);
+    return { duplicate: false };
+  });
 }
 
-async function applyStripeObject(event: {
-  type: string;
-  data: { object: Record<string, unknown> };
-}): Promise<void> {
+async function applyStripeObject(
+  event: { type: string; data: { object: Record<string, unknown> } },
+  query: Query,
+): Promise<void> {
   const object = event.data.object;
   if (event.type === "checkout.session.completed") {
     const userId = String(object.client_reference_id || (object.metadata as { user_id?: string } | undefined)?.user_id || "");
@@ -170,13 +173,14 @@ async function applyStripeObject(event: {
         "pro",
         object.customer ? String(object.customer) : null,
         object.subscription ? String(object.subscription) : null,
+        query,
       );
     }
   }
   if (event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
     const plan = event.type === "customer.subscription.deleted" ? "free" : planForStatus(String(object.status ?? ""));
     const customerId = object.customer ? String(object.customer) : "";
-    if (customerId) await setPlanByCustomer(customerId, plan, object.id ? String(object.id) : null);
+    if (customerId) await setPlanByCustomer(customerId, plan, object.id ? String(object.id) : null, query);
   }
 }
 

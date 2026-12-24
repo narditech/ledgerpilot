@@ -125,6 +125,36 @@ describe("stripe plan updates", () => {
   });
 });
 
+describe("first sign-in", () => {
+  it("seeds the sample books once when the first pages load in parallel", async () => {
+    await Promise.all([1, 2, 3].map(() => ensureUser("user_parallel", null, null)));
+    const [row] = await sql<{ n: number; distinct_n: number }>(
+      `select count(*)::int as n, count(distinct (posted_on, description, amount_cents))::int as distinct_n
+       from transactions where user_id = $1`,
+      ["user_parallel"],
+    );
+    expect(row.n).toBeGreaterThan(0);
+    expect(row.n).toBe(row.distinct_n);
+  });
+});
+
+describe("stripe retries", () => {
+  it("applies the event on retry when the first delivery failed", async () => {
+    await ensureUser("user_retry", null, null);
+    const event = {
+      id: "evt_retry",
+      type: "checkout.session.completed",
+      data: { object: { client_reference_id: "user_retry", customer: "cus_retry", subscription: "sub_retry" } },
+    };
+    await sql("alter table users add constraint fail_once check (id <> 'user_retry' or plan = 'free')");
+    await expect(handleStripeEvent(event)).rejects.toThrow();
+    await sql("alter table users drop constraint fail_once");
+    expect(await handleStripeEvent(event)).toEqual({ duplicate: false });
+    const rows = await sql<{ plan: string }>("select plan from users where id = $1", ["user_retry"]);
+    expect(rows[0]?.plan).toBe("pro");
+  });
+});
+
 describe("csv", () => {
   it("parses a header and rejects a bad row", () => {
     const parsed = parseCsv("date,description,amount\n2026-12-01,Figma,-15.00\n");
