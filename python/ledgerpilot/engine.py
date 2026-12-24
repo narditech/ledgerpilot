@@ -335,12 +335,21 @@ def dispatch(ledger: dict[str, Any], user_id: str, name: str, args: dict[str, An
     if name == "apply_reconciliation":
         confirmed = 0
         skipped = []
+        # A payment settles one invoice. Proposals can go stale or repeat a transaction, so check here too.
+        settled = {row["transaction_id"] for row in ledger["matches"] if row["user_id"] == user_id and row["status"] == "confirmed"}
         for match in args.get("matches", []):
             transaction = next((row for row in rows if row["id"] == match["transaction_id"]), None)
             invoice = next((row for row in ledger["invoices"] if row["user_id"] == user_id and row["id"] == match["invoice_id"]), None)
-            if not transaction or not invoice or invoice["status"] != "open" or transaction["amount_cents"] != invoice["amount_cents"]:
+            if (
+                not transaction
+                or not invoice
+                or transaction["id"] in settled
+                or invoice["status"] != "open"
+                or transaction["amount_cents"] != invoice["amount_cents"]
+            ):
                 skipped.append(match["invoice_id"])
                 continue
+            settled.add(transaction["id"])
             invoice["status"] = "paid"
             invoice["paid_on"] = transaction["posted_on"]
             ledger["matches"].append(
