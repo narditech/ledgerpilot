@@ -48,7 +48,7 @@ export async function ensureUser(id: string, email: string | null, displayName: 
     "select count(*)::int as n from transactions where user_id = $1",
     [id],
   );
-  if (asNumber(existing[0]?.n ?? 0) === 0) await seedUser(id);
+  if (asNumber(existing[0]?.n ?? 0) === 0) await seedOnce(id);
   await hideLegacyIds(id);
 }
 
@@ -143,19 +143,36 @@ export async function replaceLeakedIds(userId: string): Promise<void> {
   });
 }
 
-async function seedUser(userId: string): Promise<void> {
+// A new account's first pages load in parallel: one request seeds, the others wait and see the rows.
+async function seedOnce(userId: string): Promise<void> {
+  await withTransaction(async (query) => {
+    await lockAccount(query, userId);
+    const rows = await query<{ n: number | string }>(
+      "select count(*)::int as n from transactions where user_id = $1",
+      [userId],
+    );
+    if (asNumber(rows[0]?.n ?? 0) === 0) await seedUser(query, userId);
+  });
+}
+
+/** Holds the account's row until the transaction ends, so read-then-write steps on one account run in turn. */
+async function lockAccount(query: Query, userId: string): Promise<void> {
+  await query("select id from users where id = $1 for update", [userId]);
+}
+
+async function seedUser(query: Query, userId: string): Promise<void> {
   const sample = materializeSample(todayIso());
   const categories = new Map<string, string>();
   for (const category of sample.categories) {
     const id = randomUUID();
     categories.set(category.id, id);
-    await sql(
+    await query(
       `insert into categories (id, user_id, name, kind) values ($1, $2, $3, $4) on conflict (id) do nothing`,
       [id, userId, category.name, category.kind],
     );
   }
   for (const row of sample.transactions) {
-    await sql(
+    await query(
       `insert into transactions (id, user_id, posted_on, description, amount_cents, category_id, source)
        values ($1, $2, $3, $4, $5, $6, 'sample') on conflict (id) do nothing`,
       [
@@ -169,7 +186,7 @@ async function seedUser(userId: string): Promise<void> {
     );
   }
   for (const row of sample.invoices) {
-    await sql(
+    await query(
       `insert into invoices (id, user_id, number, customer_name, issued_on, due_on, amount_cents, status, paid_on)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (id) do nothing`,
       [
@@ -273,7 +290,7 @@ export async function loadUserLedger(userId: string): Promise<Ledger> {
 export async function consumeRun(userId: string): Promise<{ ok: boolean; used: number; limit: number; plan: Plan }> {
   return withTransaction(async (query) => {
     const rows = await query<{ plan: Plan; agent_runs_used: number; agent_period_start: unknown }>(
-      "select plan, agent_runs_used, agent_period_start from users where id = $1",
+      "select plan, agent_runs_used, agent_period_start from users where id = $1 for update",
       [userId],
     );
     const user = rows[0];
@@ -335,7 +352,7 @@ export async function releaseClaudeTokens(userId: string, tokens: number): Promi
   await withTransaction(async (query) => {
     const today = todayIso();
     const rows = await query<{ day: unknown; tokens: number | string }>(
-      "select day, tokens from claude_token_budgets where user_id = $1",
+      "select day, tokens from claude_token_budgets where user_id = $1 for update",
       [userId],
     );
     const row = rows[0];
@@ -347,6 +364,8 @@ export async function releaseClaudeTokens(userId: string, tokens: number): Promi
 
 export async function allowRate(bucketKey: string, limit: number, windowMs: number): Promise<boolean> {
   return withTransaction(async (query) => {
+    // Without the lock, parallel requests all count the same hits and all pass.
+    await query("select pg_advisory_xact_lock(hashtext($1))", [`ledgerpilot:rate:${bucketKey}`]);
     const now = Date.now();
     await query("delete from rate_hits where hit_ms < $1", [now - 86_400_000]);
     const rows = await query<{ n: number | string }>(
@@ -411,6 +430,8 @@ export async function decideAction(
   decision: "approved" | "rejected",
 ): Promise<{ ok: true; result: unknown } | { ok: false; error: string }> {
   return withTransaction(async (query) => {
+    // Approving writes the whole ledger back, so a second approval must read it after the first commits.
+    await lockAccount(query, userId);
     const rows = await query<{ id: string; tool: string; args: unknown; status: string }>(
       "select id, tool, args, status from proposed_actions where id = $1 and user_id = $2",
       [actionId, userId],
@@ -566,8 +587,8 @@ export async function categoryIdByName(userId: string, name: string): Promise<st
   return rows[0]?.id ?? null;
 }
 
-export async function recordStripeEvent(id: string, type: string): Promise<boolean> {
-  const rows = await sql<{ id: string }>(
+export async function recordStripeEvent(id: string, type: string, query: Query = sql): Promise<boolean> {
+  const rows = await query<{ id: string }>(
     "insert into stripe_events (id, type) values ($1, $2) on conflict (id) do nothing returning id",
     [id, type],
   );
@@ -579,8 +600,9 @@ export async function setPlan(
   plan: Plan,
   stripeCustomerId: string | null,
   stripeSubscriptionId: string | null,
+  query: Query = sql,
 ): Promise<void> {
-  await sql(
+  await query(
     `update users set plan = $2,
        stripe_customer_id = coalesce($3, stripe_customer_id),
        stripe_subscription_id = coalesce($4, stripe_subscription_id)
@@ -589,8 +611,13 @@ export async function setPlan(
   );
 }
 
-export async function setPlanByCustomer(customerId: string, plan: Plan, subscriptionId: string | null): Promise<void> {
-  await sql(
+export async function setPlanByCustomer(
+  customerId: string,
+  plan: Plan,
+  subscriptionId: string | null,
+  query: Query = sql,
+): Promise<void> {
+  await query(
     "update users set plan = $2, stripe_subscription_id = coalesce($3, stripe_subscription_id) where stripe_customer_id = $1",
     [customerId, plan, subscriptionId],
   );
