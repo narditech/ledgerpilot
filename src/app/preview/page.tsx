@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CopilotPanel } from "@/components/copilot-panel";
 import { ReminderPanel } from "@/components/reminder-panel";
+import { previewReminderBody } from "@/server/preview-reminder";
 import { whatsappSandboxInfo } from "@/server/twilio";
 import { formatDate, todayIso } from "@/domain/dates";
 import { getOverdueInvoices, listTransactions, materializeSample } from "@/domain/ledger";
@@ -51,7 +52,7 @@ export default function PreviewPage() {
       <section className="mt-8">
         <ReminderPanel
           sandbox={whatsappSandboxInfo()}
-          defaultBody={`LedgerPilot demo reminder: Northwind Studio has ${overdue.count} overdue invoice(s) totalling ${formatMoney(overdue.total_cents)}. This is sample data from the public preview.`}
+          defaultBody={previewReminderBody(asOf)}
         />
       </section>
       <section className="mt-8">

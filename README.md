@@ -151,9 +151,10 @@ The public preview (`/preview`) has a reminder panel, backed by
 only when the visitor explicitly approves the exact text — the same
 human-approval rule as every other write in this app. The cap is enforced
 server-side in `src/server/twilio.ts` (keyed by client IP when the platform
-provides one); a second send in the same session is refused, and when the
-Twilio trial balance runs out the API returns a friendly `trial_exhausted`
-error instead of failing silently.
+provides one); a second send in the same session is refused. The route needs
+no account, like the rest of the preview, so it only sends the preview's own
+text and refuses any other. When the Twilio trial balance runs out the API
+returns a friendly `trial_exhausted` error instead of failing silently.
 
 Two channels, with honest limits:
 

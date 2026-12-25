@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useRef, useState } from "react";
 import type { WhatsappSandboxInfo } from "@/server/twilio";
 
 type Channel = "whatsapp" | "sms";
@@ -28,16 +28,18 @@ export function ReminderPanel({
   const [approved, setApproved] = useState(false);
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
-  const sessionId = useId();
+  const sessionId = useRef<string | null>(null);
 
   async function send() {
+    // Random per visitor: the server falls back to it when it sees no client IP.
+    sessionId.current ??= crypto.randomUUID();
     setPending(true);
     setStatus(null);
     try {
       const response = await fetch("/api/notifications/reminder", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, approved, to: to.trim(), body: defaultBody, channel }),
+        body: JSON.stringify({ sessionId: sessionId.current, approved, to: to.trim(), body: defaultBody, channel }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         ok?: boolean;

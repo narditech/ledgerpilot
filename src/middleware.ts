@@ -1,15 +1,6 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { publicHostFor, hostSeenByServer } from "@/server/public-host";
-
-const publicPaths = [
-  /^\/$/,
-  /^\/preview(?:\/|$)/,
-  /^\/sign-in(?:\/|$)/,
-  /^\/sign-up(?:\/|$)/,
-  /^\/api\/health$/,
-  /^\/api\/preview\/ask$/,
-  /^\/api\/stripe\/webhook$/,
-];
+import { isPublicPath, publicPaths } from "@/server/public-paths";
 
 function configured(): boolean {
   return Boolean(process.env.CLERK_SECRET_KEY && process.env.CLERK_PUBLISHABLE_KEY);
@@ -17,7 +8,7 @@ function configured(): boolean {
 
 export default async function middleware(req: NextRequest, event: NextFetchEvent) {
   const path = req.nextUrl.pathname;
-  const isPublic = publicPaths.some((pattern) => pattern.test(path));
+  const isPublic = isPublicPath(path);
   if (!configured()) {
     if (!isPublic && (path.startsWith("/app") || path.startsWith("/api"))) {
       const url = req.nextUrl.clone();
@@ -32,15 +23,7 @@ export default async function middleware(req: NextRequest, event: NextFetchEvent
     process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY = process.env.CLERK_PUBLISHABLE_KEY;
   }
   const { clerkMiddleware, createRouteMatcher } = await import("@clerk/nextjs/server");
-  const isPublicRoute = createRouteMatcher([
-    "/",
-    "/preview(.*)",
-    "/sign-in(.*)",
-    "/sign-up(.*)",
-    "/api/health",
-    "/api/preview/ask",
-    "/api/stripe/webhook",
-  ]);
+  const isPublicRoute = createRouteMatcher(publicPaths);
   const handler = clerkMiddleware(async (session, request) => {
     if (!isPublicRoute(request)) await session.protect();
   });

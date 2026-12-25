@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  normalizeNumber,
   resetSessionCapForTests,
   sendReminder,
   twilioConfig,
@@ -171,5 +172,30 @@ describe("sendReminder", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
     const wa = await sendReminder({ sessionId: "s6", approved: true, to: "+5511999999999", body: "hi", config: noSms, fetchImpl });
     expect(wa).toMatchObject({ ok: true, channel: "whatsapp" });
+  });
+
+  it("sends once when the same session asks twice at the same moment", async () => {
+    const fetchImpl = okFetch();
+    const send = () => sendReminder({ sessionId: "s7", approved: true, to: "+5511999999999", body: "hi", config, fetchImpl });
+    const results = await Promise.all([send(), send()]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a session try again after a failed send", async () => {
+    const failing = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ code: 63015 }), { status: 400 }));
+    const base = { sessionId: "s8", approved: true, to: "+5511999999999", body: "hi", config };
+    expect(await sendReminder({ ...base, fetchImpl: failing })).toMatchObject({ ok: false });
+    expect(await sendReminder({ ...base, fetchImpl: okFetch() })).toMatchObject({ ok: true });
+  });
+
+  it("accepts a number typed the way the panel suggests and refuses anything else", async () => {
+    expect(normalizeNumber("+55 11 99999-9999")).toBe("+5511999999999");
+    expect(normalizeNumber("+1 (415) 523-8886")).toBe("+14155238886");
+    expect(normalizeNumber("11 99999-9999")).toBeNull();
+    const fetchImpl = okFetch();
+    const r = await sendReminder({ sessionId: "s9", approved: true, to: "call me", body: "hi", config, fetchImpl });
+    expect(r).toMatchObject({ ok: false, code: "invalid_number" });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
