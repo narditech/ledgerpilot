@@ -22,12 +22,13 @@ jobs:
     steps:
       - name: Check configuration
         env:
+          TWILIO_TEST_TO: ${{ secrets.TWILIO_TEST_TO }}
           TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
           TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
           TWILIO_WHATSAPP_SANDBOX_JOIN_CODE: ${{ secrets.TWILIO_WHATSAPP_SANDBOX_JOIN_CODE }}
         run: |
           set -euo pipefail
-          required=(TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN)
+          required=(TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_TEST_TO)
           if [ "$CHANNEL" = "whatsapp" ]; then
             required+=(TWILIO_WHATSAPP_SANDBOX_JOIN_CODE)
           else
@@ -44,6 +45,15 @@ jobs:
           done
           [ "$missing" -eq 0 ] || exit 1
 
+          # Accept "whatsapp:+55 11 ..." or plain E.164. GitHub only masks the
+          # secret exactly as stored, so mask the cleaned number too.
+          to="$(printf '%s' "${TWILIO_TEST_TO#whatsapp:}" | tr -d '[:space:]().-')"
+          echo "::add-mask::${to}"
+          if ! [[ "$to" =~ ^\+[1-9][0-9]{7,14}$ ]]; then
+            echo "::error::TWILIO_TEST_TO is not a phone number in E.164 format, like +13515550100."
+            exit 1
+          fi
+
           # Same sender rules as src/server/twilio.ts.
           if [ "$CHANNEL" = "whatsapp" ]; then
             # The code may be stored with or without the leading "join".
@@ -53,10 +63,10 @@ jobs:
             fi
             from="${TWILIO_WHATSAPP_FROM:-+14155238886}"
             echo "MESSAGE_FROM=whatsapp:${from#whatsapp:}" >> "$GITHUB_ENV"
-            echo "MESSAGE_TO=whatsapp:+5511983628217" >> "$GITHUB_ENV"
+            echo "MESSAGE_TO=whatsapp:${to}" >> "$GITHUB_ENV"
           else
             echo "MESSAGE_FROM=${TWILIO_FROM_NUMBER}" >> "$GITHUB_ENV"
-            echo "MESSAGE_TO=+5511983628217" >> "$GITHUB_ENV"
+            echo "MESSAGE_TO=${to}" >> "$GITHUB_ENV"
           fi
 
       - name: Send one LedgerPilot test message and wait for its final status
