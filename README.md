@@ -144,6 +144,30 @@ python -m ledgerpilot.evals
 
 CI runs both, plus lint, typecheck, unit tests, and the Next.js build.
 
+## WhatsApp/SMS reminders (Twilio)
+
+`POST /api/notifications/reminder` sends one WhatsApp message (or SMS with
+`"channel": "sms"`) per session, and only when the request carries
+`"approved": true` — the same human-approval rule as every other write in
+this app. The cap is enforced server-side in `src/server/twilio.ts`; a second
+send in the same session is refused, and when the Twilio trial balance runs
+out the API returns a friendly `trial_exhausted` error instead of failing
+silently.
+
+Credentials are read only from the environment — never commit them:
+
+- Locally: copy `.env.example` to `.env.local` and fill in
+  `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM_NUMBER`
+  (the Twilio sender, in E.164 format, e.g. `+14155238886` for the WhatsApp
+  sandbox).
+- On GitHub: add the same three names as repository secrets under
+  **Settings → Secrets and variables → Actions**, and reference them in a
+  workflow as `${{ secrets.TWILIO_ACCOUNT_SID }}` etc. In production hosting,
+  set them as environment variables with the same names.
+
+Without the variables set, the endpoint answers `not_configured` and sends
+nothing.
+
 ## Local setup
 
 Node 22 and Python 3.12.
