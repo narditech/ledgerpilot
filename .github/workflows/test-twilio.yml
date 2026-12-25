@@ -25,7 +25,7 @@ jobs:
             "https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json" \
             -u "${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}" \
             --data-urlencode "From=${TWILIO_FROM_NUMBER}" \
-            --data-urlencode "To=+5535999707162" \
+            --data-urlencode "To=+5511983628217" \
             --data-urlencode "Body=LedgerPilot test: this is a single test message from the LedgerPilot Twilio integration. No action needed.")"
           http_code="$(printf '%s' "$response" | tail -n1)"
           body="$(printf '%s' "$response" | sed '$d')"
