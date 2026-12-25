@@ -3,7 +3,9 @@ import { resetSessionCapForTests, sendReminder, twilioConfig } from "./twilio";
 
 const config = { accountSid: "ACtest", authToken: "secret", fromNumber: "+14155238886" };
 const okFetch = () =>
-  vi.fn(async () => new Response(JSON.stringify({ sid: "SM123" }), { status: 201 }));
+  vi.fn<typeof fetch>(async () =>
+    new Response(JSON.stringify({ sid: "SM123" }), { status: 201 }),
+  );
 
 beforeEach(() => resetSessionCapForTests());
 
@@ -28,7 +30,7 @@ describe("sendReminder", () => {
     const fetchImpl = okFetch();
     const first = await sendReminder({ sessionId: "s1", approved: true, to: "+5511999999999", body: "Invoice overdue", config, fetchImpl });
     expect(first).toEqual({ ok: true, sid: "SM123", channel: "whatsapp" });
-    const sentBody = String(fetchImpl.mock.calls[0][1].body);
+    const sentBody = String(fetchImpl.mock.calls[0]?.[1]?.body);
     expect(sentBody).toContain("whatsapp%3A%2B14155238886");
     expect(sentBody).toContain("whatsapp%3A%2B5511999999999");
     const second = await sendReminder({ sessionId: "s1", approved: true, to: "+5511999999999", body: "again", config, fetchImpl });
