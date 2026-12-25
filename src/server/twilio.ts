@@ -39,6 +39,7 @@ export type SendResult =
       code:
         | "not_approved"
         | "session_cap"
+        | "invalid_number"
         | "not_configured"
         | "trial_exhausted"
         | "not_joined_sandbox"
@@ -105,6 +106,12 @@ export function resetSessionCapForTests(): void {
   sentSessions.clear();
 }
 
+/** E.164 without the spaces, dashes and parentheses people type, or null. */
+export function normalizeNumber(value: string): string | null {
+  const clean = value.trim().replace(/^whatsapp:/, "").replace(/[\s().-]/g, "");
+  return /^\+[1-9]\d{7,14}$/.test(clean) ? clean : null;
+}
+
 function address(channel: TwilioChannel, number: string): string {
   return channel === "whatsapp" ? whatsappAddress(number) : number.trim();
 }
@@ -145,6 +152,32 @@ export async function sendReminder(opts: {
       error: "SMS is not configured (set TWILIO_FROM_NUMBER to a Twilio number on the account).",
     };
   }
+  const to = normalizeNumber(opts.to);
+  if (!to) {
+    return {
+      ok: false,
+      code: "invalid_number",
+      error: "Enter the number in international format, starting with + and the country code.",
+    };
+  }
+  // Claim the session before the request leaves: two clicks at the same
+  // moment would otherwise both pass the check above. A failed send gives
+  // the claim back.
+  sentSessions.add(opts.sessionId);
+  const result = await deliver({ ...opts, to, channel, config, from });
+  if (!result.ok) sentSessions.delete(opts.sessionId);
+  return result;
+}
+
+async function deliver(opts: {
+  to: string;
+  from: string;
+  body: string;
+  channel: TwilioChannel;
+  config: TwilioConfig;
+  fetchImpl?: typeof fetch;
+}): Promise<SendResult> {
+  const { channel, config, from } = opts;
   const doFetch = opts.fetchImpl ?? fetch;
   const form = new URLSearchParams({
     From: address(channel, from),
@@ -197,6 +230,5 @@ export async function sendReminder(opts: {
     }
     return { ok: false, code: "send_failed", error: "Twilio rejected the message. No message was sent." };
   }
-  sentSessions.add(opts.sessionId);
   return { ok: true, sid: data.sid, channel };
 }
