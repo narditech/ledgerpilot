@@ -1,0 +1,39 @@
+name: Twilio test message
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  send-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send one LedgerPilot test SMS
+        env:
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TWILIO_ACCOUNT_SID:-}" ] || [ -z "${TWILIO_AUTH_TOKEN:-}" ] || [ -z "${TWILIO_FROM_NUMBER:-}" ]; then
+            echo "::error::Twilio secrets are not configured."
+            exit 1
+          fi
+          response="$(curl -sS -w '\n%{http_code}' -X POST \
+            "https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json" \
+            -u "${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}" \
+            --data-urlencode "From=${TWILIO_FROM_NUMBER}" \
+            --data-urlencode "To=+5535999707162" \
+            --data-urlencode "Body=LedgerPilot test: this is a single test message from the LedgerPilot Twilio integration. No action needed.")"
+          http_code="$(printf '%s' "$response" | tail -n1)"
+          body="$(printf '%s' "$response" | sed '$d')"
+          echo "Twilio HTTP status: ${http_code}"
+          # Print only non-sensitive fields.
+          printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k:d.get(k) for k in ("sid","status","error_code","error_message") if d.get(k) is not None})' || true
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::error::Twilio rejected the test message (HTTP ${http_code})."
+            exit 1
+          fi
+          echo "Test message accepted by Twilio."
