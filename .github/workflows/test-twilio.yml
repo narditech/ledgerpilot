@@ -2,6 +2,12 @@ name: Twilio test message
 
 on:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel to test
+        type: choice
+        options: [whatsapp, sms]
+        default: whatsapp
 
 permissions:
   contents: read
@@ -9,31 +15,113 @@ permissions:
 jobs:
   send-test:
     runs-on: ubuntu-latest
+    env:
+      CHANNEL: ${{ inputs.channel }}
+      TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+      TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
     steps:
-      - name: Send one LedgerPilot test SMS
+      - name: Check configuration
         env:
-          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
-          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_TEST_TO: ${{ secrets.TWILIO_TEST_TO }}
           TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
+          TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
+          TWILIO_WHATSAPP_SANDBOX_JOIN_CODE: ${{ secrets.TWILIO_WHATSAPP_SANDBOX_JOIN_CODE }}
         run: |
           set -euo pipefail
-          if [ -z "${TWILIO_ACCOUNT_SID:-}" ] || [ -z "${TWILIO_AUTH_TOKEN:-}" ] || [ -z "${TWILIO_FROM_NUMBER:-}" ]; then
-            echo "::error::Twilio secrets are not configured."
+          required=(TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_TEST_TO)
+          if [ "$CHANNEL" = "whatsapp" ]; then
+            required+=(TWILIO_WHATSAPP_SANDBOX_JOIN_CODE)
+          else
+            required+=(TWILIO_FROM_NUMBER)
+          fi
+          missing=0
+          for name in "${required[@]}"; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Repository secret ${name} is not set (Settings > Secrets and variables > Actions)."
+              missing=1
+            else
+              echo "${name}: set"
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+
+          # Accept "whatsapp:+55 11 ..." or plain E.164. GitHub only masks the
+          # secret exactly as stored, so mask the cleaned number too.
+          to="$(printf '%s' "${TWILIO_TEST_TO#whatsapp:}" | tr -d '[:space:]().-')"
+          echo "::add-mask::${to}"
+          if ! [[ "$to" =~ ^\+[1-9][0-9]{7,14}$ ]]; then
+            echo "::error::TWILIO_TEST_TO is not a phone number in E.164 format, like +13515550100."
             exit 1
           fi
-          response="$(curl -sS -w '\n%{http_code}' -X POST \
-            "https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json" \
+
+          # Same sender rules as src/server/twilio.ts.
+          if [ "$CHANNEL" = "whatsapp" ]; then
+            # The code may be stored with or without the leading "join".
+            code="$(printf '%s' "$TWILIO_WHATSAPP_SANDBOX_JOIN_CODE" | xargs | sed -E 's/^[Jj][Oo][Ii][Nn] +//')"
+            if ! [[ "$code" =~ ^[A-Za-z]+-[A-Za-z]+$ ]]; then
+              echo "::warning::TWILIO_WHATSAPP_SANDBOX_JOIN_CODE does not look like a sandbox code (two words joined by a hyphen)."
+            fi
+            from="${TWILIO_WHATSAPP_FROM:-+14155238886}"
+            echo "MESSAGE_FROM=whatsapp:${from#whatsapp:}" >> "$GITHUB_ENV"
+            echo "MESSAGE_TO=whatsapp:${to}" >> "$GITHUB_ENV"
+          else
+            echo "MESSAGE_FROM=${TWILIO_FROM_NUMBER}" >> "$GITHUB_ENV"
+            echo "MESSAGE_TO=${to}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Send one LedgerPilot test message and wait for its final status
+        run: |
+          set -euo pipefail
+          api="https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}"
+
+          # Print one field of a Twilio JSON answer, or nothing.
+          field() { python3 -c 'import json,sys; v=json.load(sys.stdin).get(sys.argv[1]); print("" if v is None else v)' "$1" 2>/dev/null || true; }
+
+          fail() { # $1: Twilio error code, $2: what happened
+            case "$1" in
+              63015) hint="This phone has not joined the WhatsApp sandbox, or its three-day session expired. From WhatsApp, send \"join <code>\" to +1 415 523 8886 and run this again." ;;
+              63016) hint="WhatsApp's 24-hour window is closed. Send any message to the sandbox number from this phone and run this again." ;;
+              21608) hint="Trial accounts only send SMS to numbers under Verified Caller IDs." ;;
+              20003) hint="Twilio refused the credentials, or the trial balance ran out." ;;
+              *) hint="See https://www.twilio.com/docs/api/errors${1:+/$1}" ;;
+            esac
+            echo "::error::$2 (Twilio error ${1:-unknown}). ${hint}"
+            exit 1
+          }
+
+          response="$(curl -sS -w '\n%{http_code}' -X POST "${api}/Messages.json" \
             -u "${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}" \
-            --data-urlencode "From=${TWILIO_FROM_NUMBER}" \
-            --data-urlencode "To=+5511983628217" \
+            --data-urlencode "From=${MESSAGE_FROM}" \
+            --data-urlencode "To=${MESSAGE_TO}" \
             --data-urlencode "Body=LedgerPilot test: this is a single test message from the LedgerPilot Twilio integration. No action needed.")"
           http_code="$(printf '%s' "$response" | tail -n1)"
           body="$(printf '%s' "$response" | sed '$d')"
           echo "Twilio HTTP status: ${http_code}"
-          # Print only non-sensitive fields.
-          printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k:d.get(k) for k in ("sid","status","error_code","error_message") if d.get(k) is not None})' || true
           if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
-            echo "::error::Twilio rejected the test message (HTTP ${http_code})."
-            exit 1
+            fail "$(printf '%s' "$body" | field code)" "Twilio rejected the ${CHANNEL} test message"
           fi
-          echo "Test message accepted by Twilio."
+          sid="$(printf '%s' "$body" | field sid)"
+          echo "Accepted by Twilio: ${sid}"
+
+          # "Accepted" is not "delivered": a phone outside the sandbox usually
+          # fails here, after a 201. Only non-sensitive fields are printed.
+          status=""
+          for _ in $(seq 1 20); do
+            sleep 3
+            body="$(curl -sS "${api}/Messages/${sid}.json" -u "${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}")" || continue
+            status="$(printf '%s' "$body" | field status)"
+            echo "Status: ${status}"
+            case "$status" in
+              delivered|read)
+                echo "::notice::The ${CHANNEL} test message was ${status}."
+                exit 0 ;;
+              failed|undelivered)
+                fail "$(printf '%s' "$body" | field error_code)" "The ${CHANNEL} test message was not delivered" ;;
+            esac
+          done
+          if [ "$status" = "sent" ]; then
+            echo "::warning::Twilio sent the ${CHANNEL} test message, but no delivery confirmation arrived within a minute."
+            exit 0
+          fi
+          echo "::error::No final status after a minute (last status: ${status:-unknown})."
+          exit 1

@@ -199,6 +199,10 @@ Credentials are read only from the environment — never commit them:
 - On GitHub: add the same names as repository secrets under
   **Settings → Secrets and variables → Actions**, and reference them in a
   workflow as `${{ secrets.TWILIO_ACCOUNT_SID }}` etc.
+  **Actions → Twilio test message → Run workflow** checks them: pick
+  `whatsapp` or `sms`, and the run waits for Twilio's final delivery status.
+  It also needs the secret `TWILIO_TEST_TO`, the phone that receives the test
+  message, in E.164. Only this workflow uses it, not the app.
 - In the demo hosting: set the same names as environment variables there.
   GitHub secrets alone do not configure the running demo; until the
   hosting variables are set, the panel answers `not_configured` and sends
