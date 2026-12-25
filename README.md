@@ -170,6 +170,13 @@ Two channels, with honest limits:
   days, so a returning visitor may need to join again; if they have not
   joined, Twilio answers 63015 and the panel explains that instead of
   failing silently.
+
+  Proven working end to end on 2026-12-25: two test messages (11:12 and
+  11:16) and the actual demo reminder sent from the public preview
+  (13:45, Northwind Studio sample data) were delivered to the account
+  owner's WhatsApp after joining the sandbox (cropped screenshot):
+
+  <img src="docs/assets/twilio-whatsapp-evidence.svg" alt="Twilio Sandbox WhatsApp conversation on 2026-12-25 with two LedgerPilot test messages at 11:12 and 11:16 and the LedgerPilot demo reminder at 13:45" width="360" />
 - **SMS** from `TWILIO_FROM_NUMBER`, a number bought on the account. This
   demo runs on a **trial account**, and trial SMS only delivers to numbers
   verified on the account (Verified Caller IDs) — a random visitor will
