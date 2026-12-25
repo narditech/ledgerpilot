@@ -146,24 +146,63 @@ CI runs both, plus lint, typecheck, unit tests, and the Next.js build.
 
 ## WhatsApp/SMS reminders (Twilio)
 
-`POST /api/notifications/reminder` sends one WhatsApp message (or SMS with
-`"channel": "sms"`) per session, and only when the request carries
-`"approved": true` — the same human-approval rule as every other write in
-this app. The cap is enforced server-side in `src/server/twilio.ts`; a second
-send in the same session is refused, and when the Twilio trial balance runs
-out the API returns a friendly `trial_exhausted` error instead of failing
-silently.
+The public preview (`/preview`) has a reminder panel, backed by
+`POST /api/notifications/reminder`. It sends one message per session, and
+only when the visitor explicitly approves the exact text — the same
+human-approval rule as every other write in this app. The cap is enforced
+server-side in `src/server/twilio.ts` (keyed by client IP when the platform
+provides one); a second send in the same session is refused, and when the
+Twilio trial balance runs out the API returns a friendly `trial_exhausted`
+error instead of failing silently.
+
+Two channels, with honest limits:
+
+- **WhatsApp via the Twilio sandbox** (the option that works for any
+  visitor): WhatsApp messages go out from the shared sandbox sender
+  `whatsapp:+14155238886`. The visitor first joins the sandbox by sending
+  `join <code>` to that number — the panel shows the step-by-step
+  instructions and a wa.me link with the message pre-filled, but only when
+  `TWILIO_WHATSAPP_SANDBOX_JOIN_CODE` is configured, because the code is
+  specific to the Twilio account and is never guessed in code. After
+  joining, the visitor enters their own number, approves, and the reminder
+  arrives from the sandbox number. Sandbox sessions expire after three
+  days, so a returning visitor may need to join again; if they have not
+  joined, Twilio answers 63015 and the panel explains that instead of
+  failing silently.
+- **SMS** from `TWILIO_FROM_NUMBER`, a number bought on the account. This
+  demo runs on a **trial account**, and trial SMS only delivers to numbers
+  verified on the account (Verified Caller IDs) — a random visitor will
+  not receive one, and the panel says so. That path is proven working end
+  to end: on 2026-12-25 a manual test workflow sent one SMS that was
+  delivered to the account owner's verified number at 10:17 local time,
+  shown from the carrier short code 2650000 with the
+  "Sent from your Twilio trial account" prefix (that prefix disappears
+  when the account leaves trial):
+
+  <img src="docs/assets/twilio-sms-evidence.svg" alt="Twilio test SMS delivered on 2026-12-25 at 10:17, sender shown as 2650000, with the trial-account prefix" width="360" />
+
+  Upgrading the Twilio account out of trial is what would let SMS reach
+  arbitrary visitor numbers; until then, WhatsApp sandbox is the public
+  path and SMS is verified-numbers-only.
 
 Credentials are read only from the environment — never commit them:
 
-- Locally: copy `.env.example` to `.env.local` and fill in
-  `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM_NUMBER`
-  (the Twilio sender, in E.164 format, e.g. `+14155238886` for the WhatsApp
-  sandbox).
-- On GitHub: add the same three names as repository secrets under
+| Variable | What it is |
+| --- | --- |
+| `TWILIO_ACCOUNT_SID` | Account SID from the Twilio Console |
+| `TWILIO_AUTH_TOKEN` | Auth token from the Twilio Console |
+| `TWILIO_FROM_NUMBER` | SMS sender, a Twilio number on the account, E.164 |
+| `TWILIO_WHATSAPP_FROM` | Optional. WhatsApp sender; defaults to the sandbox `whatsapp:+14155238886` |
+| `TWILIO_WHATSAPP_SANDBOX_JOIN_CODE` | The account's sandbox join code (Console → Messaging → Try it out → Send a WhatsApp message). Without it, the panel hides the join instructions |
+
+- Locally: copy `.env.example` to `.env.local` and fill them in.
+- On GitHub: add the same names as repository secrets under
   **Settings → Secrets and variables → Actions**, and reference them in a
-  workflow as `${{ secrets.TWILIO_ACCOUNT_SID }}` etc. In production hosting,
-  set them as environment variables with the same names.
+  workflow as `${{ secrets.TWILIO_ACCOUNT_SID }}` etc.
+- In the demo hosting: set the same names as environment variables there.
+  GitHub secrets alone do not configure the running demo; until the
+  hosting variables are set, the panel answers `not_configured` and sends
+  nothing.
 
 Without the variables set, the endpoint answers `not_configured` and sends
 nothing.
